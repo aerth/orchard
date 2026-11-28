@@ -31,7 +31,7 @@ var Errorf = stackerr.Errorf
 // default has ONLY: LimitHistory, LimitRounds, Think
 // if this changes, update [New]
 var defaults = Config{
-	LimitHistory: 20,
+	LimitHistory: 1000,
 	LimitRounds:  -1,
 	Think:        nil,
 }
