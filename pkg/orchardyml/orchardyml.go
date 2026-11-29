@@ -57,7 +57,6 @@ func Parse(b []byte) (Y, error) {
 	if err != nil {
 		slog.Error("found error", "err", err)
 	}
-	println(y.ToYAML())
 
 	_, hasAll := y.ToolHooks["all"]
 	_, hasStar := y.ToolHooks["*"]
