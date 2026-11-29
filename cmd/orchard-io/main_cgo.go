@@ -31,6 +31,9 @@ func opendb(dsn string) gorm.CreateInterface[mllm.ChatMessage] {
 		log.Fatalf("%+v", err)
 		//	return fmt.Errorf("open sqlite %q: %w", dbfile, err)
 	}
+	if err := db.AutoMigrate(&mllm.ChatMessage{}); err != nil {
+		log.Fatalf("%+v", err)
+	}
 	gdb = db
 	return gorm.G[mllm.ChatMessage](db)
 }
