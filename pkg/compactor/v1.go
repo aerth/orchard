@@ -27,7 +27,7 @@ var (
 	CompactToolOutputLen = 1000
 	CompactConvoAtLength = 0 // disabled by default
 	//	CompactConvoAtTokens = 0 // not implemented yet
-	compactionPrompt = prompts.GetTemplate("compactor")
+	compactionPrompt = prompts.GetTemplate("role.compactor.txt")
 	CompressorName   = "compressor"
 )
 

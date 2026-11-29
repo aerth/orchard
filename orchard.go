@@ -68,12 +68,14 @@ type Config struct {
 }
 type UserConfig struct {
 	UserName string // From for user messages
+	Persona  string // May be left blank for default
 }
 
 // StateConfig for sticky system prompt
 type StateConfig struct {
 	Role       string
 	SkillNames []string
+	ToolNames  []string // unstable{}.Names(ocfg.Toolbox)
 }
 
 type Hooks struct {

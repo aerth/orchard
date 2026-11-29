@@ -11,23 +11,39 @@ import (
 	"strings"
 	"text/template"
 	"time"
+
+	"github.com/aerth/orchard/prompts"
 )
 
-//go:embed prompts/system.v1.md
-var systemprompttemplate string
+var systemprompttemplate = prompts.GetTemplate("system.v1.md")
+
+var PromptType = 0
 
 // DefaultSystemPrompt implements [SystemPrompter] and is used if no [Config.SystemPromptFunc].
+//
+// Uses working directory and current time. ToolNames must be provided in StateConfig
+//
+// cfg.StateConfig is not referenced.
 func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
-	wd, err := os.Getwd()
-	if err != nil {
-		slog.Error("getwd", "err", err)
-		wd = fmt.Sprintf("Error getting working directory: %v", err) // give this one to llm too
+	var wd, now string
+	switch PromptType {
+	case 0:
+		var err error
+		wd, err = os.Getwd()
+		if err != nil {
+			slog.Error("getwd", "err", err)
+			wd = fmt.Sprintf("Error getting working directory: %v", err) // give this one to llm too
+		}
+		now = time.Now().UTC().Format(time.DateTime + " MST")
 	}
-	s, err := executeTemplateString(systemprompttemplate, templateData{
+	s, err := executeTemplate(systemprompttemplate, templateData{
+		Persona:          cfg.Persona,
 		WorkingDirectory: wd,
-		CurrentTime:      time.Now().Truncate(time.Second).UTC().Format(time.DateTime),
-		Tools:            unstable{}.Names(cfg.Toolbox),
+		CurrentTime:      now,
+		Tools:            st.ToolNames,
 		StateConfig:      st,
+		Prefix:           cfg.PromptPrefix,
+		Extra:            cfg.PromptSuffix,
 	})
 	if err != nil {
 		return "", err
@@ -36,12 +52,13 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 }
 
 type templateData struct {
+	Persona          string
 	WorkingDirectory string
-	CurrentTime      string
-	Tools            []string // for HasTool
+	CurrentTime      string   // created
+	Tools            []string //  tool names for HasTool
 	Extra            string
 	StateConfig
-	PromptPrefix string
+	Prefix string
 }
 
 func (t templateData) ToolsJSON() string {
@@ -56,9 +73,8 @@ func (t templateData) HasTool(name string) bool {
 	return slices.Contains(t.Tools, name)
 }
 
-func executeTemplateString(s string, d templateData) (string, error) {
+func executeTemplate(t *template.Template, d templateData) (string, error) {
 	var buf bytes.Buffer
-	t := template.Must(template.New("").Parse(s))
 	if err := t.Execute(&buf, d); err != nil {
 		return "", err
 	}

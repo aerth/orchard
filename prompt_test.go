@@ -1,6 +1,8 @@
 package orchard_test
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"os"
 	"strings"
 	"testing"
@@ -27,22 +29,128 @@ func TestPrompt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(got, "tool names") {
+		if debugging {
+			println(got)
+		}
+		if strings.Contains(got, "tool names:") {
 			println(got)
 			t.Fatal("unexpected tool names")
 		}
 	})
-	t.Run("with tool name", func(t *testing.T) {
+	t.Run("with toolbox tool names", func(t *testing.T) {
 		ocfg := orchard.Config{
 			Toolbox: []mllm.Tool{{Spec: mllm.Spec(`{"name": "dd"}`)}},
 		}
-		got, err := ocfg.DefaultSystemPrompt(orchard.StateConfig{})
+		//
+		ocfg.ToolNames = mllm.ToolNames(ocfg.Toolbox)
+		got, err := ocfg.DefaultSystemPrompt(ocfg.StateConfig)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if debugging {
+			println(got)
 		}
 		if !strings.Contains(got, `Available tool names: ["dd"]`) {
 			println(got)
 			t.Fatal("expected tool name to be in prompt")
 		}
 	})
+	t.Run("superblank trimspace", func(t *testing.T) {
+		ocfg := orchard.Config{
+			Persona:      " ",
+			PromptPrefix: " ",
+			PromptSuffix: " ",
+		}
+		orchard.PromptType = 1
+		t.Cleanup(func() {
+			orchard.PromptType = 0
+		})
+		got := getSystemPrompt(t, ocfg)
+		if got != "" {
+			t.Fatalf("got %q", got)
+		}
+	})
+	t.Run("time-wd", func(t *testing.T) {
+		ran0, ran1, ran2 := randomString(), randomString(), randomString()
+		ocfg := orchard.Config{
+			Persona:      ran0,
+			PromptPrefix: ran1,
+			PromptSuffix: ran2,
+		}
+		orchard.PromptType = 1
+		got := getSystemPrompt(t, ocfg)
+		if !strings.HasPrefix(got, ran0) {
+			t.Fatal("oops1")
+		}
+		if !strings.HasPrefix(got, ran0+"\n"+ran1) {
+			t.Fatal("oops2")
+		}
+		if !strings.HasSuffix(got, ran2) {
+			t.Fatal("oops3")
+		}
+
+		// with no tools, with persona+prefix+suffix, with PromptType != 0
+		// there should be only the supplied 3 strings.
+		if !strings.HasPrefix(got, ran0+"\n"+ran1+"\n"+ran2) {
+			t.Fatal("oops4")
+		}
+	})
+	t.Run("persona-prefix-suffix", func(t *testing.T) {
+		ran0, ran1, ran2 := randomString(), randomString(), randomString()
+		ocfg := orchard.Config{
+			Persona:      ran0,
+			PromptPrefix: ran1,
+			PromptSuffix: ran2,
+		}
+		got := getSystemPrompt(t, ocfg)
+		if !strings.HasPrefix(got, ran0) {
+			t.Fatal("oops1")
+		}
+		if !strings.HasPrefix(got, ran0+"\n"+ran1) {
+			t.Fatal("oops2")
+		}
+		if !strings.HasSuffix(got, ran2) {
+			t.Fatal("oops3")
+		}
+	})
+	t.Run("persona", func(t *testing.T) {
+		ocfg := orchard.Config{
+			Persona: "Foo",
+		}
+		got := getSystemPrompt(t, ocfg)
+		if strings.Contains(got, "You are Orchard") {
+			t.Fatal("oops")
+		}
+	})
+	t.Run("custom tool names", func(t *testing.T) {
+		ocfg := orchard.Config{
+			ToolNames: []string{"x", "y"},
+		}
+		got := getSystemPrompt(t, ocfg)
+		if !strings.Contains(got, `Available tool names: ["x","y"]`) {
+			t.Fatal("oops")
+		}
+	})
+}
+
+var debugging = os.Getenv("DEBUG_PROMPT") == "1"
+
+func getSystemPrompt(t *testing.T, ocfg orchard.Config) string {
+	s, err := ocfg.DefaultSystemPrompt(ocfg.StateConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if debugging {
+		println(s)
+	}
+	return s
+}
+
+func randomString() string {
+	return fmt.Sprintf("%02x.%02x.%02x.%02x",
+		rand.Int64(),
+		rand.Int64(),
+		rand.Int64(),
+		rand.Int64(),
+	)
 }
