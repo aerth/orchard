@@ -39,5 +39,5 @@ func opendb(dsn string) gorm.CreateInterface[mllm.ChatMessage] {
 }
 
 func closedb() {
-	CloseDB(gdb)
+	closeDB2(gdb)
 }

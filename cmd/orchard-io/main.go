@@ -107,6 +107,9 @@ func main() {
 		//	println("loaded env")
 	}
 	client := orchard.New()
+	if client.UserName == "" {
+		client.UserName = "Bob"
+	}
 	client.Toolbox = orchard.AllTools
 	if prefix != "" {
 		orchard.Custom.PromptPrefix = prefix
@@ -256,6 +259,9 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 //
 // attaches image if found
 func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMessages, error) {
+	if client.E.ThreadID == uuid.Nil() {
+		return nil, Errorf("no thread")
+	}
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return nil, err
@@ -266,6 +272,7 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 		MessageID: uuid.New(),
 		CreatedAt: time.Now(),
 		Thread:    client.E.ThreadID,
+		From:      client.UserName,
 	}
 
 	if client.DB != nil {
@@ -279,8 +286,14 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 			slog.Info("thread from db", "len", len(a), "roles_5", Roles(a.TopN(5)))
 		}
 		// add this one
+		if err := orchard.BeforeStore(x); err != nil {
+			return nil, err
+		}
 		if err := client.DB.Create(ctx, &x); err != nil {
 			return nil, err
+		}
+		if err := visions.AttachImages(x.Content, &x.Message); err != nil {
+			slog.Warn("could not attach image", "err", err)
 		}
 		return append(a, x), nil
 	} else if slices.Contains(os.Args, "-db") {
@@ -293,7 +306,7 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 	return mllm.ChatMessages{x}, nil
 }
 
-func CloseDB(db *gorm.DB) {
+func closeDB2(db *gorm.DB) {
 	s, err := db.DB()
 	if s != nil {
 		err = s.Close()
