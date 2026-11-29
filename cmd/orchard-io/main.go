@@ -45,6 +45,8 @@ func main() {
 		os.Exit(1)
 	}
 	mllm.Flags()
+	var checkConfigOnly bool
+	flag.BoolVar(&checkConfigOnly, "check-config", checkConfigOnly, "check config/env and exit without action")
 	compactor.Flags()
 	orchard.Flags(&sloglvl)
 	//
@@ -142,7 +144,7 @@ func main() {
 			client.E.Tools = nil
 		}
 	}
-	if err := main2(client, dbflag, sleepDur); err != nil {
+	if err := main2(client, dbflag, sleepDur, checkConfigOnly); err != nil {
 		fmt.Println("Error:", err)
 		log.Fatalf("fatal: %+v", err)
 	}
@@ -182,7 +184,7 @@ var colors = struct {
 	YellowBold:  "\033[33;1m",*/
 }
 
-func main2(client orchard.Config, dbflag bool, sleepDur time.Duration) error {
+func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConfigOnly bool) error {
 	mllm.DefaultKeepAlive = -1
 	if !isLocal(client.E.Host.Host) {
 		mllm.DefaultKeepAlive = 0
@@ -224,6 +226,9 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration) error {
 	}
 	client.E.StreamWriter.Writer = os.Stdout
 
+	if checkConfigOnly {
+		return nil
+	}
 	convo, err := readMessageStdin(ctx, client.E.ThreadID)
 	if err != nil {
 		return err
