@@ -3,14 +3,15 @@
 package main
 
 import (
-	"fmt"
+	"log/slog"
 
 	"github.com/aerth/mostly/mllm"
 	"gorm.io/gorm"
 )
 
-func opendb(string) gorm.CreateInterface[mllm.ChatMessage] {
-	return fmt.Errorf("this build has no cgo/sqlite")
+func opendb(v string) gorm.CreateInterface[mllm.ChatMessage] {
+	slog.Warn("This build has no CGO/sqlite, persistence is disabled")
+	return nil
 }
 
 func closedb() {}
