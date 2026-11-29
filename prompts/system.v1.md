@@ -28,7 +28,7 @@ Current Time (confirmed) {{.}}
 Current Working Directory: {{.WorkingDirectory}}
 Prefer using relative paths when references files.
 {{end -}}
-{{if ne (len .Tools) 0}}
+{{if ne (len .ToolNames) 0}}
 Your tool calls should be properly JSON formatted.
 This loop environment will continue until you provide a final response with no tool calls.
 You must run tool calls until you have enough information to reply to the user.

@@ -67,7 +67,7 @@ type Config struct {
 	UserConfig `json:"-"`
 }
 type UserConfig struct {
-	UserName string // From for user messages
+	UserName string // for From in user messages
 	Persona  string // May be left blank for default
 }
 

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 )
@@ -38,6 +40,9 @@ var IsSticky = defaultIsSticky
 //
 // Returned convo does not have caller, and may be compressed
 func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessages) (mllm.ChatMessages, mllm.ChatMessage, error) {
+	if cfg.E.ThreadID == uuid.Nil() {
+		return convo, mllm.ChatMessage{}, Errorf("nil thread id found")
+	}
 	//	startLen := len(convo) // for system prompt
 	sfn := cfg.DefaultSystemPrompt
 	if cfg.SystemPromptFunc != nil {
@@ -108,24 +113,50 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		}
 	}
 	// generate a new single message. MultiChat uses cfg.E.Handlers ([Config.E]) ([mllm.E.Handlers]) to stream to UI/stdout
-	var caller mllm.ChatMessage
-	caller, err = cfg.E.MultiChat(ctx, convox, cfg.Think)
-	if err != nil && ctx.Err() == nil {
-		return convo, caller, Errorf("llm: %w", err)
+	caller := new(mllm.ChatMessage)
+	caller.Thread = cfg.E.ThreadID
+	caller.From = cfg.E.From
+	caller.MessageID = uuid.New()
+	{
+		e := new(cfg.E)
+		e.Handlers = append([]mllm.StreamHandler{caller.HandleChat}, cfg.E.Handlers...)
+		_, err = e.MultiChat(ctx, convox, cfg.Think)
+		if err != nil && ctx.Err() == nil {
+			return convo, *caller, Errorf("llm: %w", err)
+		}
 	}
-	if caller.Content == "" && len(caller.ToolCalls) == 0 {
-		return convo, caller, Errorf("llm: no message created")
+	if caller.IsBlank() && ctx.Err() != nil {
+		return convo, *caller, Errorf("llm: no message created (cancelled by user)")
 	}
-	if err != nil { // add cancellation message
+	if caller.IsBlank() {
+		return convo, *caller, Errorf("llm: no message created")
+	}
+	if ctx.Err() != nil { // add cancellation message
 		caller.Content += fmt.Sprintf("\n(this was cancelled by the user: %v", context.Cause(ctx))
 	}
 	// aftergen add db row (assistant message)
 	if cfg.DB != nil {
-		if err = cfg.DB.Create(context.WithoutCancel(ctx), &caller); err != nil {
-			return convo, caller, Errorf("db: %w", err)
+		if err := BeforeStore(*caller); err != nil {
+			return convo, *caller, err
+		}
+		if err = cfg.DB.Create(context.WithoutCancel(ctx), caller); err != nil {
+			return convo, *caller, Errorf("db: %w", err)
 		}
 	}
-	return convo, caller, nil
+	return convo, *caller, nil
+}
+
+func BeforeStore(cm mllm.ChatMessage) error {
+	if cm.MessageID == uuid.Nil() {
+		return fmt.Errorf("missing MessageID")
+	}
+	if cm.Thread == uuid.Nil() {
+		return fmt.Errorf("missing Thread")
+	}
+	if cm.CreatedAt.IsZero() {
+		slog.Warn("using auto created_at")
+	}
+	return nil
 }
 
 // DefaultSystemPrompt function for [Create] if not provided in [Config.SystemPrompt]
@@ -185,6 +216,9 @@ func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller mllm.ChatMes
 	tooloutputs := mllm.ChatMessages{*toolout}
 	toolout = &tooloutputs[len(tooloutputs)-1]
 	if cfg.DB != nil { // send toolout to db
+		if err := BeforeStore(*toolout); err != nil {
+			return tooloutputs, Errorf("%w", err)
+		}
 		if err := cfg.DB.Create(ctx, toolout); err != nil {
 			return tooloutputs, Errorf("db: %w", err)
 		}

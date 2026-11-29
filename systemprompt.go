@@ -37,13 +37,14 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 		now = time.Now().UTC().Format(time.DateTime + " MST")
 	}
 	s, err := executeTemplate(systemprompttemplate, templateData{
-		Persona:          cfg.Persona,
+		PromptPackage: PromptPackage{
+			Persona: cfg.Persona,
+			Prefix:  "", // default
+			Suffix:  "", // default
+		},
 		WorkingDirectory: wd,
 		CurrentTime:      now,
-		Tools:            st.ToolNames,
-		StateConfig:      st,
-		Prefix:           cfg.PromptPrefix,
-		Extra:            cfg.PromptSuffix,
+		StateConfig:      st, // has tool names
 	})
 	if err != nil {
 		return "", err
@@ -51,18 +52,26 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 	return strings.TrimSpace(s), nil
 }
 
+type PromptPackage struct {
+	Persona string // You are Orchard, ...
+	Prefix  string
+	Suffix  string
+
+	// AFTER template:
+	Preamble string // after persona. Your task is to.. or non-persona You are an expert...
+	Extra    string // You are in a multi-turn environment ...
+}
+
 type templateData struct {
-	Persona          string
-	WorkingDirectory string
-	CurrentTime      string   // created
-	Tools            []string //  tool names for HasTool
-	Extra            string
-	StateConfig
-	Prefix string
+	PromptPackage
+	StateConfig             // role, skill, tools
+	WorkingDirectory string // may be omitted or auto
+	CurrentTime      string // may be omitted or auto
+	// Tools            []string //  tool names for listing *and* HasTool
 }
 
 func (t templateData) ToolsJSON() string {
-	b, err := json.Marshal(t.Tools)
+	b, err := json.Marshal(t.ToolNames)
 	if err != nil {
 		panic(err.Error())
 	}
@@ -70,7 +79,7 @@ func (t templateData) ToolsJSON() string {
 }
 
 func (t templateData) HasTool(name string) bool {
-	return slices.Contains(t.Tools, name)
+	return slices.Contains(t.ToolNames, name)
 }
 
 func executeTemplate(t *template.Template, d templateData) (string, error) {

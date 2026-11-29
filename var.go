@@ -167,9 +167,14 @@ func ExtendedFlags() {
 	}
 }
 
-// Flags are optional
+// Flags are optional (they all target [GetDefaults] or [Custom])
 func Flags(sloglvl *slog.LevelVar) {
-	flag.Func("think", "think value, such as 'low' or 'none', this is **not checked** before sending to llm", func(s string) error {
+	// mllm
+	flag.BoolVar(&mllm.HideThink, "hide-think", mllm.HideThink, "hide thinking when thinking is enabled")
+	flag.IntVar(&mllm.TruncateLogToolOutChars, "hide-tools", mllm.TruncateLogToolOutChars, "for printing, truncate tool output to this many chars. negative = infinite, zero = hidden")
+
+	// defaults
+	flag.Func("think", "think value, such as 'low' or 'none' or 'false', this is **not validated** before sending to llm", func(s string) error {
 		defaults.Think = s
 		if s == "false" {
 			defaults.Think = false
@@ -183,6 +188,8 @@ func Flags(sloglvl *slog.LevelVar) {
 	flag.IntVar(&defaults.LimitHistory, "limit-history", defaults.LimitHistory, "limit history (convo) given to llm")
 	flag.IntVar(&defaults.LimitRounds, "limit-rounds", defaults.LimitRounds, "limit rounds (turns) in the loop (-1 infinite)")
 	flag.DurationVar(&sleepBetween, "slow", sleepBetween, "sleep between turns (default 0 disabled)")
+
+	// Custom
 	flag.Func("add-system", "add a file to the sticky system prompt", func(s string) error {
 		b, err := os.ReadFile(s)
 		if err != nil {
@@ -191,9 +198,6 @@ func Flags(sloglvl *slog.LevelVar) {
 		Custom.PromptSuffix = string(b) + "\n" + Custom.PromptSuffix
 		return nil
 	})
-
-	flag.BoolVar(&mllm.HideThink, "hide-think", mllm.HideThink, "hide thinking when thinking is enabled")
-	flag.IntVar(&mllm.TruncateLogToolOutChars, "hide-tools", mllm.TruncateLogToolOutChars, "for printing, truncate tool output to this many chars. negative = infinite, zero = hidden")
 	flag.Func("toolhook", "add tool hook, a shell cmdline for after running tool by name. (can be used multiple times) in format toolname:commandline. use quotes. for example: --toolhook \"apply_patch_id:make lint\" or --toolhook \"all:make lint\"", func(s string) error {
 		pre, post, ok := strings.Cut(s, ":")
 		if !ok || pre == "" || post == "" {
