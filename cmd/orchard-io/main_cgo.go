@@ -16,7 +16,6 @@ import (
 var gdb *gorm.DB
 
 func opendb(dsn string) gorm.CreateInterface[mllm.ChatMessage] {
-	slog.Info("opening db", "thread", mllm.DefaultThread)
 	gormOptions := &gorm.Config{
 		TranslateError: true,
 		Logger: logger.NewSlogLogger(slog.Default(), logger.Config{
@@ -35,6 +34,7 @@ func opendb(dsn string) gorm.CreateInterface[mllm.ChatMessage] {
 		log.Fatalf("%+v", err)
 	}
 	gdb = db
+	slog.Info("opened db", "thread", mllm.DefaultThread)
 	return gorm.G[mllm.ChatMessage](db)
 }
 

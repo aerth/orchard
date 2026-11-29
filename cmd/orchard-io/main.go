@@ -26,8 +26,6 @@ import (
 	"gorm.io/gorm"
 )
 
-var client orchard.Config
-
 var sloglvl slog.LevelVar
 
 func main() {
@@ -39,6 +37,7 @@ func main() {
 	prefix := ""
 	suffix := ""
 	dbflag := false
+	mllm.DefaultFrom = "Orchard"
 	//
 	if err := orchardyml.Load(); err != nil {
 		println(err.Error())
@@ -107,7 +106,7 @@ func main() {
 		///} else {
 		//	println("loaded env")
 	}
-	client = orchard.New()
+	client := orchard.New()
 	client.Toolbox = orchard.AllTools
 	if prefix != "" {
 		orchard.Custom.PromptPrefix = prefix
@@ -193,7 +192,9 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	if mllm.DefaultThread == uuid.Nil() {
 		mllm.DefaultThread = mllm.ThreadHasher(wd)
 	}
-	mllm.DefaultOptions.StreamOptions = map[string]any{"include_usage": true}
+	if os.Getenv("NO_USAGE") == "" {
+		mllm.DefaultOptions.StreamOptions = map[string]any{"include_usage": true}
+	}
 	client.PreTextHookEditP1 = compactor.V1
 	client.NonTextHook = func(m mllm.Message) error {
 		if n := mllm.TruncateLogToolOutChars; n != 0 {
@@ -214,8 +215,13 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		if strings.HasPrefix(dbfile, "~/") {
 			dbfile = strings.Replace(dbfile, "~/", os.ExpandEnv("$HOME")+"/", 1)
 		}
+		dbfile = os.ExpandEnv(dbfile)
 		client.DB = opendb(dbfile)
+		if client.DB == nil {
+			return Errorf("no db opened")
+		}
 		defer closedb()
+		slog.Info("persistence enabled")
 	}
 	ctx := context.Background()
 	//threadID := uuid.MustParse("7e0330fc-bb4a-48d7-aae5-bd666db0734a")
@@ -224,12 +230,18 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	if client.E.ThreadID == uuid.Nil() {
 		client.E.ThreadID = mllm.DefaultThread
 	}
+	if client.E.ThreadID == uuid.Nil() {
+		panic("no thread")
+	}
+	if client.E.ThreadID == uuid.Nil() {
+		return Errorf("no thread id")
+	}
 	client.E.StreamWriter.Writer = os.Stdout
 
 	if checkConfigOnly {
 		return nil
 	}
-	convo, err := readMessageStdin(ctx, client.E.ThreadID)
+	convo, err := readMessageStdin(ctx, &client)
 	if err != nil {
 		return err
 	}
@@ -243,7 +255,7 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 // using db maybe, get single message from stdin.
 //
 // attaches image if found
-func readMessageStdin(ctx context.Context, threadID uuid.UUID) (mllm.ChatMessages, error) {
+func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMessages, error) {
 	input, err := io.ReadAll(os.Stdin)
 	if err != nil {
 		return nil, err
@@ -253,13 +265,13 @@ func readMessageStdin(ctx context.Context, threadID uuid.UUID) (mllm.ChatMessage
 		Content:   string(input),
 		MessageID: uuid.New(),
 		CreatedAt: time.Now(),
-		Thread:    threadID,
+		Thread:    client.E.ThreadID,
 	}
 
 	if client.DB != nil {
 		// get previous
 		var a mllm.ChatMessages
-		a, err = client.GormThreadReader(ctx, threadID)
+		a, err = client.GormThreadReader(ctx, client.E.ThreadID)
 		if err != nil {
 			return nil, err
 		}
@@ -271,6 +283,8 @@ func readMessageStdin(ctx context.Context, threadID uuid.UUID) (mllm.ChatMessage
 			return nil, err
 		}
 		return append(a, x), nil
+	} else if slices.Contains(os.Args, "-db") {
+		return nil, fmt.Errorf("db flag but no db env: %q", os.Getenv("ORCHARD_DB"))
 	}
 	//	slog.Debug("single message", "prompt", x.Content)
 	if err := visions.AttachImages(x.Content, &x.Message); err != nil {
