@@ -3,10 +3,12 @@ package orchard
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
@@ -136,6 +138,9 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 	}
 	// aftergen add db row (assistant message)
 	if cfg.DB != nil {
+		if caller.CreatedAt.IsZero() {
+			caller.CreatedAt = time.Now()
+		}
 		if err := BeforeStore(*caller); err != nil {
 			return convo, *caller, err
 		}
@@ -154,10 +159,12 @@ func BeforeStore(cm mllm.ChatMessage) error {
 		return fmt.Errorf("missing Thread")
 	}
 	if cm.CreatedAt.IsZero() {
-		slog.Warn("using auto created_at")
+		slog.Warn("using auto created_at", "role", cm.Role, "id", cm.MessageID)
 	}
 	return nil
 }
+
+var ErrNoRunner = errors.New("no runner")
 
 // DefaultSystemPrompt function for [Create] if not provided in [Config.SystemPrompt]
 //
@@ -168,38 +175,42 @@ func BeforeStore(cm mllm.ChatMessage) error {
 // NOTE: runs PreToolHook and PostToolHook and finally NonTextHook
 //
 // TODO: simplify further: move hooks out of this replacable function. hook args prevent moving the hooks outside of this func for now [Create]
-func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller mllm.ChatMessage, index int) (mllm.ChatMessages, error) {
-	runner := cfg.Toolbox
-	if len(caller.ToolCalls) <= index {
-		return nil, Errorf("out of range %d:%d", index, len(caller.ToolCalls))
+func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller0 mllm.ChatMessage, index int) (mllm.ChatMessages, error) {
+	if len(caller0.ToolCalls) <= index {
+		return nil, Errorf("out of range %d:%d", index, len(caller0.ToolCalls))
 	}
-	v := caller.ToolCalls[index]
-	caller.ToolCalls = []json.RawMessage{v}
+	v := caller0.ToolCalls[index]
+	//caller.ToolCalls = []json.RawMessage{v}
 	var call mllm.Call[json.RawMessage]
 	err := json.Unmarshal(v, &call)
 	if err != nil {
 		return nil, Errorf("json decode call: %w", err)
 	}
 
-	/* mllm call stack */
+	/* mllm call stack, used by native tools */
 	ctx2 := ctx
-	ctx2 = mllm.WithCaller(ctx2, caller.Message)
-	ctx2 = mllm.WithCall(ctx2, call)
-	ctx2 = mllm.WithCallIndex(ctx2, index)
 	ctx2 = mllm.WithClient(ctx2, cfg.E)
+	ctx2 = mllm.WithCaller(ctx2, caller0.Message)
+	ctx2 = mllm.WithCallIndex(ctx2, index)
+	ctx2 = mllm.WithCall(ctx2, call)
 	/* orchard config (convo is already in ctx) */
 	ctx2 = WithConfig(ctx2, cfg)
-	mp := call.Function.ArgsToMap()
+	args := call.Function.ArgsToMap()
 
-	// call it
-	var out any
+	// PreToolHook might bail early (if args combo is forbidden, etc)
 	if cfg.PreToolHook != nil {
-		// PreToolHook might bail early
-		if err := cfg.PreToolHook(ctx2, call.Function.Name, mp); err != nil {
+		if err := cfg.PreToolHook(ctx2, call.Function.Name, args); err != nil {
 			return nil, Errorf("%w", err)
 		}
 	}
-	out, err = runner.Run(ctx2, call.Function.Name, mp)
+
+	// call it
+	var out any
+	runner := cfg.Toolbox
+	if runner == nil {
+		return nil, Errorf("%w", ErrNoRunner)
+	}
+	out, err = runner.Run(ctx2, call.Function.Name, args)
 	if err != nil {
 		Slog().Error("tool run", "err", err, "name", call.Function.Name)
 		out = Errorf("json decode call map: %w", err)
@@ -209,21 +220,26 @@ func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller mllm.ChatMes
 	toolout := call.ReplyTool(out).ToThreadMessage(cfg.E.From, cfg.E.ThreadID)
 	if cfg.PostToolHook != nil {
 		// PostToolHook might cancel/deny/modify tool output
-		if err := cfg.PostToolHook(ctx, call.Function.Name, mp, toolout); err != nil {
+		if err := cfg.PostToolHook(ctx, call.Function.Name, args, toolout); err != nil {
 			return nil, Errorf("%w", err)
 		}
 	}
+
+	// get new ptr
 	tooloutputs := mllm.ChatMessages{*toolout}
 	toolout = &tooloutputs[len(tooloutputs)-1]
-	if cfg.DB != nil { // send toolout to db
+
+	// send toolout to db
+	if cfg.DB != nil {
 		if err := BeforeStore(*toolout); err != nil {
-			return tooloutputs, Errorf("%w", err)
+			return tooloutputs, Errorf("BeforeStore: %w", err)
 		}
 		if err := cfg.DB.Create(ctx, toolout); err != nil {
 			return tooloutputs, Errorf("db: %w", err)
 		}
 	}
-	if cfg.NonTextHook != nil { // send toolout to ui
+	// send toolout to ui
+	if cfg.NonTextHook != nil {
 		if err := cfg.NonTextHook(toolout.Message); err != nil {
 			return tooloutputs, Errorf("nontext hook: %w", err)
 		}
