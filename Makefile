@@ -24,6 +24,6 @@ docker:
 		-i \
 		orchard <<<"Tell me about this machine, environment. What programs are installed, etc"
 lint:
-	@! golangci-lint run  | grep -v '^0 issues.$$'
+	@! golangci-lint run . ./cmd/... ./pkg/... | grep -v '^0 issues.$$'
 lintfix:
-	@! golangci-lint run --fix | grep -v '^0 issues.$$'
+	@! golangci-lint run --fix . ./cmd/... ./pkg/...| grep -v '^0 issues.$$'
