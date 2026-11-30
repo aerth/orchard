@@ -8,3 +8,9 @@ tmp
 *.diff
 *.patch
 TODO.md
+*.db
+*.sqlite
+*.sqlite3
+*.log
+notes
+NOTES.md
