@@ -11,6 +11,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -161,9 +162,9 @@ func (t Toolbox) ByName(name string) AnyTool {
 }
 
 // GetBashFileEnvironKeys returns [FOO,BAR,BAZ] from FOO=42\nBAR=x\nBAZ=123
-func GetBashFileEnvironKeys(b []byte) ([]string, error) {
+func GetFileEnvironDetect(b []byte, reg *regexp.Regexp) ([]string, error) {
 	// Matches: export KEY="val", KEY='val', or KEY=val
-	matches := rege.BashEnvironKeys.FindAllStringSubmatch(string(b), -1)
+	matches := reg.FindAllStringSubmatch(string(b), -1)
 
 	keys := make([]string, 0, len(matches))
 	seen := make(map[string]bool)
@@ -261,9 +262,16 @@ var debugToolGen = os.Getenv("DEBUG_TOOL_GEN") == "1"
 
 func parsePythonMetadata(filename string, content string) (description string, params OrchParams, requiredParamNames []string, features Features) {
 	lines := strings.SplitSeq(content, "\n")
+	commentPrefix := "#"
+	if strings.HasSuffix(filename, ".lua") {
+		commentPrefix = "--"
+	}
 	for line := range lines {
 		line = strings.TrimSpace(line)
-		if line == "" || !strings.HasPrefix(line, "#") {
+		if strings.HasPrefix(line, "#!") {
+			continue
+		}
+		if line == "" || !strings.HasPrefix(line, commentPrefix) {
 			if description != "" {
 				//			mllm.Slog().Warn("stopparse", "line", line)
 				break
@@ -271,11 +279,7 @@ func parsePythonMetadata(filename string, content string) (description string, p
 			//		mllm.Slog().Warn("skipping", "line", line)
 			continue
 		}
-		if strings.HasPrefix(line, "#!") {
-			continue
-		}
-		line = strings.TrimPrefix(line, "#") // eg: Foo: bar
-		line = strings.TrimSpace(line)
+		line = strings.TrimSpace(strings.TrimPrefix(line, commentPrefix)) // eg: Foo: bar
 		if line == "" {
 			continue
 		}
@@ -412,15 +416,9 @@ func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error), readFil
 			continue
 		}
 
-		//	mllm.Slog().Info("testing dir", "entry", entry.Name(), "en", entry)
 		subDirPath := filepath.Join(basepath, subDirName)
 		subEntries, err := readDir(subDirPath)
 		if err != nil {
-			subDirPath := filepath.Join(basepath, subDirName)
-			_, e := readDir(subDirPath)
-			if e == nil {
-				mllm.Slog().Warn("found other though")
-			}
 			return nil, fmt.Errorf("subdir readdir: %w", err)
 		}
 
@@ -428,24 +426,29 @@ func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error), readFil
 		var alphabeticalToolnames []string
 
 		for _, subEntry := range subEntries {
-			if subEntry.IsDir() || (!strings.HasSuffix(subEntry.Name(), ".py") && !strings.HasSuffix(subEntry.Name(), ".bash")) {
+			if subEntry.IsDir() {
+				continue
+			}
+			ext := filepath.Ext(subEntry.Name())
+			switch ext {
+			case ".py", ".bash", ".lua":
+			default:
 				continue
 			}
 
 			scriptFilename := subEntry.Name()
-			toolName := strings.TrimSuffix(scriptFilename, ".py")
-			toolName = strings.TrimSuffix(toolName, ".bash")
-			pyFilePath := filepath.Join(subDirPath, scriptFilename)
+			toolName := strings.TrimSuffix(scriptFilename, ext)
+			scriptFilepath := filepath.Join(subDirPath, scriptFilename)
 			if debugToolGen {
-				mllm.Slog().Info("creating toolbox tool", "box", subDirName, "name", toolName, "file", pyFilePath, "name", scriptFilename)
+				mllm.Slog().Info("creating toolbox tool", "box", subDirName, "name", toolName, "file", scriptFilepath, "name", scriptFilename)
 			}
-			contentBytes, err := readFile(pyFilePath)
+			contentBytes, err := readFile(scriptFilepath)
 			if err != nil {
-				mllm.Slog().Warn("could not read file", "path", pyFilePath, "err", err)
+				mllm.Slog().Warn("could not read file", "path", scriptFilepath, "err", err)
 				continue
 			}
 
-			description, params, requiredParamNames, features := parsePythonMetadata(pyFilePath, string(contentBytes))
+			description, params, requiredParamNames, features := parsePythonMetadata(scriptFilepath, string(contentBytes))
 			if description == "" {
 				description = "Executes " + toolName
 			}
@@ -453,29 +456,41 @@ func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error), readFil
 				log.Printf("found %d params for %q", len(params), toolName)
 			}
 
-			var envs []string
-			if strings.HasSuffix(scriptFilename, ".py") {
-				envs, err = GetPythonFileEnvironKeys(contentBytes)
-			} else {
-				envs, err = GetBashFileEnvironKeys(contentBytes)
+			// get envs (future)
+			doInputEnv := false
+			if false {
+				var envsDetectedInScript []string
+				switch ext {
+				case ".py":
+					envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.PythonEnvironKeys)
+				case ".bash":
+					envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.BashEnvironKeys)
+				case ".lua":
+					envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.LuaEnvironKeys)
+				}
+				if err != nil {
+					mllm.Slog().Error("env detect", "err", err)
+				}
+
+				// doInputEnv feature TODO: remove doInputEnv and make into a feature ?
+				doInputEnv = slices.Contains(envsDetectedInScript, "INPUT_FILE")
 			}
-			if err != nil {
-				mllm.Slog().Error("env detect", "err", err)
-			}
-			// doInputEnv
-			doInputEnv := slices.Contains(envs, "INPUT_FILE")
-			execFn := makeExecFn(toolName, params, doInputEnv, readFile, pyFilePath, features)
-			//		orchTool := MakeAPITool1(toolName, description, execFn, params...)
+			//
+			// make the exec func for this tool
+			execFn := makeExecFn(toolName, params, doInputEnv, readFile, scriptFilepath, features)
 			var specjs json.RawMessage
+			// make the spec for this tool
 			{
 				par := OrchParamsWrapper{
 					Required:   requiredParamNames,
 					Properties: params.ToMap().Without(features.NamesForWithout()...),
 					Type:       "object",
 				}
-				spec := ToolFunction{Name: toolName, Description: description, Parameters: par} // params, requiredParamNames}
+				spec := ToolFunction{Name: toolName, Description: description, Parameters: par}
 				specjs, _ = json.Marshal(spec)
 			}
+
+			// register tool
 			orchTool := Tool{
 				Spec: specjs,
 				Exec: execFn,

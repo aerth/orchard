@@ -41,6 +41,20 @@ func RunBash(ctx context.Context, wd string, environ []string, readFile func(str
 		})
 }
 
+func RunLua(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
+	b, err := readFile(filename)
+	if err != nil {
+		return "", err
+	}
+	stdin := bytes.NewReader(b)
+	return RunLuaStdin(ctx, stdin,
+		RunParams{
+			WorkingDir: wd,
+			Args:       args,
+			AddEnviron: environ,
+		})
+}
+
 func RunPy(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
 	b, err := readFile(filename)
 	if err != nil {
@@ -231,3 +245,43 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 	}
 	return strings.TrimSpace(buf.String()), nil
 }
+
+// RunLuaStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
+func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, error) {
+	args := params.Args
+	args = append([]string{"-"}, args...)
+	// otools/.venv/bin/python
+	const luaExe = "lua"
+	if DisableScripts {
+		return "The toolcall was parsed and would have ran, but is currently disabled.", nil
+	}
+	cmd := exec.CommandContext(ctx, luaExe, args...)
+	var buf bytes.Buffer
+	if params.WorkingDir == "" {
+		params.WorkingDir = "."
+	}
+	var mw io.Writer = &buf
+	if EchoLua {
+		mw = io.MultiWriter(log.Writer(), &buf)
+	}
+	cmd.Dir = params.WorkingDir
+	cmd.Stderr = mw
+	cmd.Stdout = mw
+	cmd.Stdin = stdin
+	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
+	if err := cmd.Run(); err != nil {
+		//		wd, _ := os.Getwd()
+		if errors.Is(err, context.Canceled) {
+			return strings.TrimSpace(buf.String()) + " (canceled)", err
+		}
+		slog.Error(fmt.Sprintf("got err running cmd from %s: %s", params.WorkingDir, buf.String()))
+		err = errors.Join(err, fmt.Errorf("%s", buf.String()))
+		return strings.TrimSpace(buf.String()), err
+	}
+	if EchoLua {
+		println(buf.String())
+	}
+	return strings.TrimSpace(buf.String()), nil
+}
+
+var EchoLua = false

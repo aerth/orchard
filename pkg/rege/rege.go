@@ -27,6 +27,7 @@ func FindImagePaths(s string) []string {
 var (
 	BashEnvironKeys   = regexp.MustCompile(`(?m)^\s*(?:export\s+)?([A-Z_][A-Z1-9_]*)\s*=`)
 	PythonEnvironKeys = regexp.MustCompile(`(?:environ\.get|getenv)\s*\(\s*['"]([^'"]+)['"]`)
+	LuaEnvironKeys    = regexp.MustCompile(`os\\.getenv\s*\(\s*['"]([^'"]+)['"]`) // TODO: test
 )
 
 func CleanForTTS(s string) string {
