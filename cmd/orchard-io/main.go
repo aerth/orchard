@@ -122,6 +122,7 @@ func main() {
 		if strings.HasPrefix(dir, "~/") {
 			dir = strings.Replace(dir, "~/", os.ExpandEnv("$HOME")+"/", 1) // TODO: more tilde + expand env elsewhere
 		}
+		dir = os.ExpandEnv(dir)
 		if _, err := os.Stat(filepath.Join(dir, "toolboxes")); err == nil {
 			dir = filepath.Join(dir, "toolboxes")
 		}
