@@ -167,11 +167,16 @@ func ExtendedFlags() {
 	}
 }
 
+var NoRunner bool
+
 // Flags are optional (they all target [GetDefaults] or [Custom])
+//
+// see also [mllm.]
 func Flags(sloglvl *slog.LevelVar) {
 	// mllm
 	flag.BoolVar(&mllm.HideThink, "hide-think", mllm.HideThink, "hide thinking when thinking is enabled")
 	flag.IntVar(&mllm.TruncateLogToolOutChars, "hide-tools", mllm.TruncateLogToolOutChars, "for printing, truncate tool output to this many chars. negative = infinite, zero = hidden")
+	flag.BoolVar(&NoRunner, "no-run", NoRunner, "experimental: for external tool runner, use --tool-fd")
 
 	// defaults
 	flag.Func("think", "think value, such as 'low' or 'none' or 'false', this is **not validated** before sending to llm", func(s string) error {

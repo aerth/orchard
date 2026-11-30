@@ -181,6 +181,9 @@ func Create(ctx context.Context, cfg Config) error {
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
 func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
+	if len(cfg.E.Handlers) == 0 {
+		return fmt.Errorf("need at least one StreamHandler configured to view/capture output")
+	}
 	if err := cfg.Normalized(); err != nil {
 		return err
 	}
@@ -230,7 +233,7 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		Slog().Debug("stream complete", "convo_size", len(convo), "top_id", convo.Top().MessageID, "d", time.Since(t2), "since", time.Since(t1).String())
 
 		// NORMAL DONE EXIT
-		if len(caller.ToolCalls) == 0 {
+		if len(caller.ToolCalls) == 0 || NoRunner {
 			if cfg.FinishHook != nil {
 				cfg.FinishHook(convo) // with caller at top
 			}
