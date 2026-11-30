@@ -17,8 +17,6 @@ import (
 
 var systemprompttemplate = prompts.GetTemplate("system.v1.md")
 
-var PromptType = 0
-
 // DefaultSystemPrompt implements [SystemPrompter] and is used if no [Config.SystemPromptFunc].
 //
 // Uses working directory and current time. ToolNames must be provided in StateConfig
@@ -26,7 +24,7 @@ var PromptType = 0
 // cfg.StateConfig is not referenced.
 func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 	var wd, now string
-	switch PromptType {
+	switch cfg.PromptType {
 	case 0:
 		var err error
 		wd, err = os.Getwd()
@@ -37,11 +35,7 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 		now = time.Now().UTC().Format(time.DateTime + " MST")
 	}
 	s, err := executeTemplate(systemprompttemplate, templateData{
-		PromptPackage: PromptPackage{
-			Persona: cfg.Persona,
-			Prefix:  "", // default
-			Suffix:  "", // default
-		},
+		PromptPackage:    cfg.PromptPackage,
 		WorkingDirectory: wd,
 		CurrentTime:      now,
 		StateConfig:      st, // has tool names

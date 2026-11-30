@@ -35,4 +35,5 @@ You must run tool calls until you have enough information to reply to the user.
 
 Available tool names: {{.ToolsJSON}}
 {{end -}}
+{{.Suffix}}
 {{.Extra}}

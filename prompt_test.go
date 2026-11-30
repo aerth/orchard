@@ -57,27 +57,30 @@ func TestPrompt(t *testing.T) {
 	})
 	t.Run("superblank trimspace", func(t *testing.T) {
 		ocfg := orchard.Config{
-			Persona:      " ",
-			PromptPrefix: " ",
-			PromptSuffix: " ",
+			Persona: " ",
+			Prefix:  " ",
+			Suffix:  " ",
 		}
-		orchard.PromptType = 1
+		ocfg.PromptType = 1
 		t.Cleanup(func() {
-			orchard.PromptType = 0
+			ocfg.PromptType = 0
 		})
 		got := getSystemPrompt(t, ocfg)
 		if got != "" {
-			t.Fatalf("got %q", got)
+			t.Fatalf("wanted empty, got %q", got)
 		}
 	})
 	t.Run("time-wd", func(t *testing.T) {
 		ran0, ran1, ran2 := randomString(), randomString(), randomString()
 		ocfg := orchard.Config{
-			Persona:      ran0,
-			PromptPrefix: ran1,
-			PromptSuffix: ran2,
+			Persona: ran0,
+			Prefix:  ran1,
+			Suffix:  ran2,
 		}
-		orchard.PromptType = 1
+		ocfg.PromptType = 1
+		t.Cleanup(func() {
+			ocfg.PromptType = 0
+		})
 		got := getSystemPrompt(t, ocfg)
 		if !strings.HasPrefix(got, ran0) {
 			t.Fatal("oops1")
@@ -98,9 +101,9 @@ func TestPrompt(t *testing.T) {
 	t.Run("persona-prefix-suffix", func(t *testing.T) {
 		ran0, ran1, ran2 := randomString(), randomString(), randomString()
 		ocfg := orchard.Config{
-			Persona:      ran0,
-			PromptPrefix: ran1,
-			PromptSuffix: ran2,
+			Persona: ran0,
+			Prefix:  ran1,
+			Suffix:  ran2,
 		}
 		got := getSystemPrompt(t, ocfg)
 		if !strings.HasPrefix(got, ran0) {

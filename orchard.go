@@ -65,10 +65,11 @@ type Config struct {
 	StateConfig `json:"-"`
 
 	UserConfig `json:"-"`
+	PromptType int
 }
 type UserConfig struct {
 	UserName string // for From in user messages
-	Persona  string // May be left blank for default
+	PromptPackage
 }
 
 // StateConfig for sticky system prompt
