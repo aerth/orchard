@@ -4,4 +4,5 @@ RUN useradd username
 USER 1000:1000
 COPY ./tmp/otools /home/username/src/otools
 COPY ./bin/orchard-io /bin/
+WORKDIR /src
 ENTRYPOINT ["/bin/orchard-io"]
