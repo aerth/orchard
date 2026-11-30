@@ -19,7 +19,7 @@ builds:
       - -trimpath
     main: ./cmd/orchard-io
     binary: orchard-io
-    gobinary: "go1.27.4"
+    tool: "go1.27.4"
     ignore:
       - goos: darwin
         goarch: "386"
