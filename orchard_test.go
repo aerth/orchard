@@ -168,7 +168,6 @@ func TestO1(t *testing.T) {
 	ctx := t.Context()
 	think := "none"
 	mllm.DefaultOptions.Debug = 2
-	mllm.DefaultWriter = os.Stderr
 	var add mllm.ChatMessages
 	e := mllm.Default()
 	e.ThreadID = threadID
@@ -213,7 +212,6 @@ func TestO2(t *testing.T) {
 	ctx := t.Context()
 	think := "none"
 	mllm.DefaultOptions.Debug = 2
-	mllm.DefaultWriter = os.Stderr
 	var add mllm.ChatMessages
 
 	e := mllm.Default()

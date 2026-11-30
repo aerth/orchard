@@ -114,18 +114,21 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 			return convo, mllm.ChatMessage{}, Errorf("pre-text hook: %w", err)
 		}
 	}
-	// generate a new single message. MultiChat uses cfg.E.Handlers ([Config.E]) ([mllm.E.Handlers]) to stream to UI/stdout
+	// generate a new single message. cfg.E.Handlers ([Config.E]) ([mllm.E.Handlers]) to stream to UI/stdout
 	caller := new(mllm.ChatMessage)
 	caller.Thread = cfg.E.ThreadID
-	caller.From = cfg.E.From
 	caller.MessageID = uuid.New()
 	{
 		e := new(cfg.E)
-		e.Handlers = append([]mllm.StreamHandler{caller.HandleChat}, cfg.E.Handlers...)
-		_, err = e.MultiChat(ctx, convox, cfg.Think)
+		chatResp := new(mllm.ChatResponse)
+		e.Handlers = append([]mllm.StreamHandler{chatResp.Handler}, cfg.E.Handlers...)
+		err = e.Stream(ctx, convox.ToMessages(), cfg.Think, e.Handlers...)
 		if err != nil && ctx.Err() == nil {
 			return convo, *caller, Errorf("llm: %w", err)
 		}
+		caller.Message = chatResp.Message
+		caller.Usage = chatResp.Usage
+		caller.Timings = chatResp.Timings
 	}
 	if caller.IsBlank() && ctx.Err() != nil {
 		return convo, *caller, Errorf("llm: no message created (cancelled by user)")

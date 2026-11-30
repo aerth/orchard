@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -82,7 +81,6 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 	var guardreplies []string
 	{
 		bashg := LLM2()
-		bashg.Writer = io.Discard
 		bashg.StreamWriter.Writer = nil // skip the GOOD/BAD streaming output in log
 		if len(bashguardprompt) == 0 {
 			return "", fmt.Errorf("no bash guardian prompt found in this version")
@@ -108,6 +106,7 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	cmd.Env = pathenv
+	// show guard replies in single log line
 	slog.Warn("running bash", "cmdline", cmdline, "guard_replies", guardreplies)
 	err := cmd.Run()
 	if err != nil {

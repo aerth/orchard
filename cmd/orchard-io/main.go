@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -37,6 +38,8 @@ func main() {
 	prefix := ""
 	suffix := ""
 	dbflag := false
+	var thinkWriter io.Writer = os.Stdout // text stream
+	var toolWriter io.Writer = os.Stderr  // json
 	mllm.DefaultFrom = "Orchard"
 	//
 	if err := orchardyml.Load(); err != nil {
@@ -64,11 +67,30 @@ func main() {
 		orchard.AllTools = nil
 		return nil
 	})
+	flag.BoolVar(&mllm.ThinkNewline, "think-newline", mllm.ThinkNewline, "add newline after think. since this is auto with think-fd flag, use *after* that flag in the command line")
+	flag.Func("tool-fd", "useful with --no-run, to print json object for tool calls and outputs. for 4: ( 4>&2 2> >(jq -C . 1>&2))", func(s string) error {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return err
+		}
+		f := os.NewFile(uintptr(n), "tool-stream")
+		toolWriter = f
+		return nil
+	})
+	flag.Func("think-fd", "for separating think and content streams example for 3: ( 3>&2 2> >(jq -Cc . 1>&2))", func(s string) error {
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return err
+		}
+		f := os.NewFile(uintptr(n), "think_stream")
+		thinkWriter = f
+		mllm.ThinkNewline = true
+		return nil
+	})
 	// TODO: better control for output
 	flag.BoolFunc("qqq", "disable slog, hide thinking/toolcalls/toolouts, only printing content to stdout", func(s string) error {
 		mllm.HideThink = true
 		mllm.HideToolCalls = true
-		mllm.ToolWriterOut = io.Discard
 		sloglvl.Set(slog.LevelWarn)
 		def := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 			Level:     slog.LevelWarn,
@@ -84,7 +106,6 @@ func main() {
 		mllm.HideThink = true
 		mllm.HideToolCalls = true
 		sloglvl.Set(slog.LevelWarn)
-		mllm.ToolWriterOut = io.Discard
 		return nil
 	})
 	flag.Parse()
@@ -99,7 +120,6 @@ func main() {
 		mllm.DefaultThinkPre = colors.Dim + mllm.DefaultThinkPre
 		mllm.DefaultThinkPost += colors.Reset
 	}
-	mllm.DefaultWriter = os.Stdout
 	mllm.TruncateLogToolOutChars = 500
 	if err := godotenv.Load(os.ExpandEnv("${XDG_CONFIG_HOME}/orchard/env")); err != nil {
 		println("error loading env", err.Error())
@@ -110,6 +130,11 @@ func main() {
 	if client.UserName == "" {
 		client.UserName = "Bob"
 	}
+	client.E.StreamWriter.ThinkWriter = thinkWriter
+	client.E.StreamWriter.ToolWriter = toolWriter
+	client.E.StreamWriter.Writer = os.Stdout
+	client.E.StreamWriter.UsageWriter = os.Stderr
+	client.E.Handlers = append(client.E.Handlers, client.E.StreamWriter.New())
 	client.Toolbox = orchard.AllTools
 	if prefix != "" {
 		orchard.Custom.PromptPrefix = prefix
@@ -225,11 +250,9 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 			return Errorf("no db opened")
 		}
 		defer closedb()
-		slog.Info("persistence enabled")
 	}
 	ctx := context.Background()
 	//threadID := uuid.MustParse("7e0330fc-bb4a-48d7-aae5-bd666db0734a")
-	client.E.Writer = os.Stdout
 
 	if client.E.ThreadID == uuid.Nil() {
 		client.E.ThreadID = mllm.DefaultThread
@@ -240,7 +263,6 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	if client.E.ThreadID == uuid.Nil() {
 		return Errorf("no thread id")
 	}
-	client.E.StreamWriter.Writer = os.Stdout
 
 	if checkConfigOnly {
 		return nil
@@ -249,6 +271,7 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	if err != nil {
 		return err
 	}
+
 	err = client.Run(ctx, convo)
 	if err != nil {
 		return err
@@ -286,7 +309,7 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 		if len(a) != 0 {
 			slog.Info("thread from db", "len", len(a), "roles_5", Roles(a.TopN(5)))
 		}
-		// add this one
+		// store user message
 		if err := orchard.BeforeStore(x); err != nil {
 			return nil, err
 		}

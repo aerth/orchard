@@ -34,7 +34,7 @@ func opendb(dsn string) gorm.CreateInterface[mllm.ChatMessage] {
 		log.Fatalf("%+v", err)
 	}
 	gdb = db
-	slog.Info("opened db", "thread", mllm.DefaultThread)
+	slog.Debug("opened db", "thread", mllm.DefaultThread)
 	return gorm.G[mllm.ChatMessage](db)
 }
 
