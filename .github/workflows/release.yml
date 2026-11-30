@@ -34,7 +34,7 @@ jobs:
 #      - name: Clone Tools
 #        run: |
 #          git clone --revision a1a41e7caa762dace23c3e2aba26ce67588c3272 https://github.com/aerth/orchard-tools tmp/otools
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+      - uses: goreleaser/goreleaser-action@72df2a650bc585bc000d4260fedee210b542d151 # main
         if: success() # && startsWith(github.ref, 'refs/tags/')
         with:
           version: latest
