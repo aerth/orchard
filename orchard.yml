@@ -1,11 +1,12 @@
 # orchard config (orchard.yml)
 # if found in current directory, provides useful customization options
+env:
+  DEBUG_LLM: 2
+## uncomment to disable bash in this directory
+#args:
+#  all: [--no-bash]
 toolhooks:
   apply_patch_id: make lint
   notify_send: echo
   all: |
     notify-send "ToolCall: $TOOL_NAME" "Arguments: $TOOL_ARGS"
-args: 
-  all: [--no-bash]
-env:
-  DEBUG_LLM: 2
