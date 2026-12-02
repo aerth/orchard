@@ -23,7 +23,7 @@ var systemprompttemplate = prompts.GetTemplate("system.v1.md")
 //
 // cfg.StateConfig is not referenced.
 func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
-	var wd, now string
+	var wd, homedir, now string
 	switch cfg.PromptType {
 	case 0:
 		var err error
@@ -33,18 +33,35 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 			wd = fmt.Sprintf("Error getting working directory: %v", err) // give this one to llm too
 		}
 		now = time.Now().UTC().Format(time.DateTime + " MST")
+		homedir, err = os.UserHomeDir()
+		if err != nil {
+			slog.Error("getwd", "err", err)
+			wd = fmt.Sprintf("Error getting homedir: %v", err) // give this one to llm too
+		}
+	}
+	if homedir != "/" {
+		homedir = strings.TrimSuffix(homedir, "/")
+	}
+	if wd != "/" {
+		wd = strings.TrimSuffix(wd, "/")
 	}
 	s, err := executeTemplate(systemprompttemplate, templateData{
 		PromptPackage:    cfg.PromptPackage,
 		WorkingDirectory: wd,
 		CurrentTime:      now,
+		HomeDir:          homedir,
 		StateConfig:      st, // has tool names
 	})
 	if err != nil {
 		return "", err
 	}
+	if debugSystemPrompt {
+		println(s)
+	}
 	return strings.TrimSpace(s), nil
 }
+
+var debugSystemPrompt = os.Getenv("DEBUG_SYSTEM_PROMPT") != ""
 
 type PromptPackage struct {
 	Persona string // You are Orchard, ...
@@ -61,6 +78,7 @@ type templateData struct {
 	StateConfig             // role, skill, tools
 	WorkingDirectory string // may be omitted or auto
 	CurrentTime      string // may be omitted or auto
+	HomeDir          string // may be omitted or auto
 	// Tools            []string //  tool names for listing *and* HasTool
 }
 
