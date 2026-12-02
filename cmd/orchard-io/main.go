@@ -41,6 +41,7 @@ func main() {
 	var thinkWriter io.Writer //= os.Stderr // text stream. will break '2> >(jq)' unless --think-fd 3
 	var toolWriter io.Writer  //= os.Stderr // json
 	var usageWriter io.Writer
+	var envfile string
 	mllm.DefaultFrom = "Orchard"
 	//
 	if err := orchardyml.Load(); err != nil {
@@ -71,6 +72,7 @@ func main() {
 		return nil
 	})
 	flag.BoolVar(&mllm.ThinkNewline, "think-newline", mllm.ThinkNewline, "add newline after think. since this is auto with think-fd flag, use --think-newline=false *after* that flag in the command line to disable")
+	flag.StringVar(&envfile, "e", envfile, "use a different environment file instead of ~/.config/orchard/env")
 	flag.Func("tool-fd", "useful with --no-run, to print json object for tool calls and outputs. for 4: ( 4>&2 2> >(jq -C . 1>&2))", func(s string) error {
 		n, err := strconv.Atoi(s)
 		if err != nil {
@@ -143,10 +145,17 @@ func main() {
 		mllm.ThinkNewline = false
 	}
 	mllm.TruncateLogToolOutChars = 500
-	if err := godotenv.Load(os.ExpandEnv("${XDG_CONFIG_HOME}/orchard/env")); err != nil {
-		println("error loading env", err.Error())
-		///} else {
-		//	println("loaded env")
+
+	if envfile == "" {
+		envfile = "${XDG_CONFIG_HOME}/orchard/env"
+		if _, ok := os.LookupEnv("XDG_CONFIG_HOME"); !ok {
+			envfile = "${HOME}/.config/orchard/env"
+		}
+	}
+	if envfile != "none" {
+		if err := godotenv.Load(os.ExpandEnv(envfile)); err != nil {
+			println("error loading env", err.Error())
+		}
 	}
 	client := orchard.New()
 	if client.UserName == "" {
