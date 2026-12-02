@@ -1,12 +1,19 @@
 package orchard
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
+	"github.com/aerth/orchard/pkg/bashtooler"
+	"github.com/aerth/orchard/pkg/builtintools"
+	"github.com/aerth/orchard/pkg/orchardenv"
 	"gorm.io/gorm"
 )
 
@@ -60,3 +67,77 @@ type SystemPrompter interface {
 type SystemPromptFunc = func() (string, error)
 var _ SystemPromptFunc = funcConfig{}.SystemPromptFunc
 */
+
+func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMessages, cmd string) (mllm.ChatMessages, error) {
+	slog.Info("running post-tool hook", "cmd", cmd)
+	// make a fake run_bash tool call
+	call := mllm.Call[map[string]any]{
+		ID:    "call_gm0bbxs7", // TODO: make new ID? seems to work..
+		Index: 0,
+		Type:  "function",
+		Function: mllm.Function[map[string]any]{
+			Name: builtintools.BashToolName,
+			Arguments: map[string]any{
+				"cmdline": cmd,
+			},
+		},
+	}.ToRaw() // ToRaw for double-encode
+	hooktoolenv := orchardenv.OKENVA()
+	{ // get extended hook env available
+		at := convo.TopRoleIndex("assistant")
+		if at < 0 {
+			return convo, fmt.Errorf("not enough messages woops")
+		}
+		top2 := convo[at:]
+		caller := top2[0]
+		if len(caller.ToolCalls) == 0 {
+			return convo, fmt.Errorf("didnt find calls, woops: %q from %v", top2.Roles(), caller)
+		}
+		toolcall := caller.ToolCalls[0] // TODO: multi, might need change sig
+		var realcall mllm.Call[json.RawMessage]
+		if err := json.Unmarshal(toolcall, &realcall); err != nil {
+			return convo, err
+		}
+		toolname := realcall.Function.Name
+		toolargs := string(realcall.Function.Arguments)
+		hooktoolenv = append(hooktoolenv, "TOOL_NAME="+toolname, "TOOL_ARGS="+toolargs) // TODO: more env
+	}
+	// run the command in bash
+	bashout, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
+		bashtooler.RunParams{
+			WorkingDir: ".",
+			Args:       []string{"/dev/stdin"},
+			AddEnviron: hooktoolenv,
+			RawOnly:    true, // empty = skip adding to convo
+		},
+	)
+	if err != nil { // not a non-zero exit
+		return convo, fmt.Errorf("post-tool hook %q: %w", cmd, err)
+	}
+	if len(strings.TrimSpace(bashout)) == 0 {
+		Slog().Debug("toolhook no output ✅")
+		return convo, nil // minify
+	}
+	// add assistant-tool combo for parser
+	js, _ := json.Marshal(string(call.Function.Arguments))
+	call.Function.Arguments = js // double-encode args for /v1/ endpoint
+	callstring := call.ToJSON()
+	convo = append(convo,
+		*mllm.Message{Role: "assistant", ToolCalls: []json.RawMessage{callstring}}.
+			ToThreadMessage("auto", cfg.E.ThreadID),
+		*mllm.ReplyTool(call, bashout).
+			ToThreadMessage("auto", cfg.E.ThreadID),
+	)
+	if cfg.NonTextHook != nil { // TODO: use pretext hook and streamhandler? need test with TUI
+		if err := cfg.NonTextHook(convo[len(convo)-2].Message); err != nil {
+			return convo, err
+		}
+	}
+	if cfg.NonTextHook != nil {
+		if err := cfg.NonTextHook(convo[len(convo)-1].Message); err != nil {
+			return convo, err
+		}
+	}
+	Slog().Info("added toolhook outputs", "top", convo.TopN(2))
+	return convo, nil
+}

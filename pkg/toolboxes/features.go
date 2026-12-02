@@ -5,12 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
-	"os"
 	"slices"
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard/pkg/bgjobs"
+	"github.com/aerth/orchard/pkg/orchardenv"
 )
 
 type Feature struct {
@@ -24,19 +24,20 @@ func (f Features) Contains(name string) bool {
 }
 
 var (
-	featureOptionNames = []string{"wait"}
+	featureOptionNames = []string{"wait"} // Features to KEEP for arguments
 
 	// featureRequirements must be set by llm if param required: TODO: use this func
 	// other features are hidden/masked from llm tool spec and placed in cmdline args by [StaticExecFuncFS.ExecV1]
 	//
-	// Example 'wait':
+	// Example using 'wait' feature:
 	//
+	// Param: prompt - Prompt for sub-agent
 	// Param: wait - Wait for task to finish [boolean] [required]
 	// Param: job_id - job id uuid given by manager [string] [required]
 	// Feature: wait
 	// Feature: job_id
 	featureRequirements = map[string][]string{
-		"wait": {"job_id"},
+		"wait": {"job_id"}, //
 	}
 )
 
@@ -83,7 +84,7 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v F
 	// add the feature as if the llm called with these args
 	switch v.Name {
 	case "database":
-		argsmap["database"] = JSON(os.Getenv("ORCHARD_DB")) // TODO: use other path and move it after?
+		argsmap["database"] = JSON(orchardenv.DatabasePath()) // TODO: use other path and move it after?
 	case "thread_id":
 		argsmap["thread_id"] = JSON(e.ThreadID)
 	case "job_id":

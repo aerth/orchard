@@ -1,6 +1,34 @@
-# orchard-io
+# [orchard-io](https://github.com/aerth/orchard/tree/master/cmd/orchard-io)
 
 agentic command line shell (stdin => stdout)
+
+- LLM_MODEL, LLM_HOST environmental variables
+- Uses optional ORCHARD_TOOLS, ORCHARD_DB, LLM_API_KEY, LLM_THINK
+- Reads ~/.config/orchard/env file
+
+See also: [orchard-tui](https://github.com/aerth/orchard-tui).
+
+## How it works
+
+The `orchard-io` command reads stdin (a single message) and starts an [**orchard run**](https://github.com/aerth/orchard). The LLM then decides to call tools, or output text. The run ends when assistant message has no tool calls, or when the `--rounds-limit` is reached.
+
+As far as tools, there is a default `run_bash` tool, along with `$ORCHARD_TOOLS` support for [dynamic toolboxes](https://github.com/aerth/orchard-tools) that you create with scripts (bash, python, lua).
+
+Extensive command line flags are provided to customize the behavior and printing options.
+
+```
+stdin => user message => llm message w/ tool call => tool => llm w/ tool call => tool => llm => stdout
+```
+
+Plugs in to`$ORCHARD_DB` sqlite database for persistence, when using the `-db` boolean switch.
+
+## **Warnings**
+
+This example program is very basic, and also powerful.
+
+- Runs shell commands, sends system information to the LLM provider you choose.
+- Executes code provided by LLM with no confirmations.
+- Always has bash tool. Use `--no-bash` to restrict only to the toolbox tools.
 
 ## Complex example
 
@@ -19,19 +47,10 @@ wow=$(orchard-io -v --think medium --think-newline --think-fd 3 3> >(sed 's/.*/\
 echo ${wow}
 ```
 
-## **Warnings**
-
-The example program is very basic.
-
-- Runs shell commands, sends system information to the LLM provider you choose.
-- Executes code provided by LLM with no confirmations.
-- Uses ORCHARD_TOOLS, ORCHARD_DB, LLM_MODEL, LLM_HOST, LLM_API_KEY environmental variables
-- Reads ~/.config/orchard/env file
-- Always has bash tool. Use `--no-bash` to restrict only to the toolbox tools.
-
 ## example usage
 
-Each of these different ways should essentially _do_ the same thing. The agent should read the file and (only) a summary printed to stdout.
+Each of these 4 different snippets should essentially _do_ the same thing.
+The agent should read the file and (only) a summary printed to stdout.
 
 ```bash
 # redirect stderr logs to jq (or your preferred JSON log prettifier)
@@ -50,7 +69,24 @@ echo $summary
 bin/orchard-io -qqq <<<"summarize ./README.md in plain text no markdown"
 ```
 
-Advanced use case: provide tool specs from toolbox, without running them
+### Pipe output
+
+```bash
+# html output
+orchard-io -qqq <<<"show me fenced code blocks. sql,bash,c,go,js" | md2html >/tmp/example.html
+```
+
+### Capture output
+
+```bash
+# stream raw, capture and then render:
+output="$(orchard-io -qqq <<<"show me fenced code blocks. sql,bash,c,go,js" | tee -a /dev/tty)"
+#do something with output, such as render it to terminal
+echo "$output" | glow
+# glow reads until close, then outputs colored text for terminal
+```
+
+### Advanced use case: provide tool specs from toolbox, without running them
 
 ```bash
 orchard-io --no-run --tool-fd 3 3> >(jq -C) <<<"read README.md and summarize"
@@ -66,13 +102,24 @@ I need to check if `README.md` exists in the current directory and then read it.
 ```json
 {
   "mllm_tool_call": {
-    "id": "call_xleixoo9",
-    "index": 0,
-    "type": "function",
-    "function": {
-      "name": "find_file",
-      "arguments": "{\"name\":\"README.md\"}"
-    }
+	"id": "call_xleixoo9",
+	"index": 0,
+	"type": "function",
+	"function": {
+	  "name": "find_file",
+	  "arguments": "{\"name\":\"README.md\"}"
+	}
   }
 }
+```
+
+### Advanced use case: capture output, tool call, structured logs, and color thinking to 4 different streams
+
+Everything is visible, separated, and $wow contains the final message.Content
+
+```bash
+wow="$(orchard-io -v --think medium --think-newline --no-run \
+  --tool-fd 4 --think-fd 3 \
+  4> >(jq -C 1>&2) 3> >(sed 's/.*/\x1b[90m&\x1b[0m/' 1>&2) \
+  2> >(jq -c 1>&2) <<<"hi, read testdata/testrand.txt" | tee -a /dev/tty)"
 ```

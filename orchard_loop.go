@@ -115,19 +115,21 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		}
 	}
 	// generate a new single message. cfg.E.Handlers ([Config.E]) ([mllm.E.Handlers]) to stream to UI/stdout
-	caller := new(mllm.ChatMessage)
-	caller.Thread = cfg.E.ThreadID
-	caller.MessageID = uuid.New()
+	var caller *mllm.ChatMessage
 	{
 		e := new(cfg.E)
 		chatResp := new(mllm.ChatResponse)
 		e.Handlers = append([]mllm.StreamHandler{chatResp.Handler}, cfg.E.Handlers...)
 		err = e.Stream(ctx, convox.ToMessages(), cfg.Think, e.Handlers...)
 		if err != nil && ctx.Err() == nil {
-			return convo, *caller, Errorf("llm: %w", err)
+			return convo, mllm.ChatMessage{}, Errorf("llm: %w", err)
 		}
+		caller = chatResp.Message.ToThreadMessage(cfg.E.From, cfg.E.ThreadID)
 		caller.Message = chatResp.Message
 		caller.Usage = chatResp.Usage
+		if caller.Usage != nil && caller.Usage.Model == "" {
+			caller.Usage.Model = chatResp.Model
+		}
 		caller.Timings = chatResp.Timings
 	}
 	if caller.IsBlank() && ctx.Err() != nil {
@@ -213,6 +215,7 @@ func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller0 mllm.ChatMe
 	if runner == nil {
 		return nil, Errorf("%w", ErrNoRunner)
 	}
+	slog.Debug("running tool", "name", call.Function.Name)
 	out, err = runner.Run(ctx2, call.Function.Name, args)
 	if err != nil {
 		Slog().Error("tool run", "err", err, "name", call.Function.Name)

@@ -2,24 +2,33 @@
 package orchard
 
 import (
-	"bytes"
 	"context"
 	_ "embed"
-	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
-	"github.com/aerth/orchard/pkg/bashtooler"
-	"github.com/aerth/orchard/pkg/builtintools"
-	"github.com/aerth/orchard/pkg/orchardenv"
 	"gorm.io/gorm"
 )
+
+func NewDefaultWriter() mllm.W1 {
+	tw := os.Stderr
+	to := os.Stderr
+	uo := os.Stderr
+	return mllm.W1{
+		Writer:      os.Stdout,
+		ThinkWriter: tw,
+		ToolWriter:  to,
+		UsageWriter: uo,
+		ThinkPre:    mllm.DefaultThinkPre,
+		ThinkPost:   mllm.DefaultThinkPost,
+	}
+}
 
 // New creates a config. Add Tools, Hooks and call Run.
 func New() Config {
@@ -117,6 +126,8 @@ func (f Hooks) SystemPrompt(st StateConfig) (string, error) {
 	return f.SystemPromptFunc(st)
 }
 
+var sleepBetween time.Duration // for testing
+
 // GormThreadReader uses a sql database to read the conversation thread by threadID
 //
 // see [mllm.ChatMessage]
@@ -177,7 +188,7 @@ func Create(ctx context.Context, cfg Config) error {
 	return runConvo(ctx, cfg, convo)
 }
 
-// runConvo runs the main orchard loop, using cfg [Config.Normalized].
+// runConvo runs the main orchard loop, using cfg [Config.Normalized] until a final message (one with no tool calls) is generated.
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
 func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
@@ -189,12 +200,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	}
 	if len(cfg.Toolbox) != 0 {
 		cfg.E.Tools = cfg.Toolbox.ToJSON()
-	}
-	if len(convo) == 0 {
-		if cfg.FinishHook != nil {
-			cfg.FinishHook(convo)
-		}
-		return Errorf("threadreader: no convo for thread %s", cfg.E.ThreadID)
 	}
 	//startLen := len(convo) // for system prompt
 	var err error
@@ -219,9 +224,16 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		if convo.Top().Role == "assistant" {
 			return Errorf("top is assistant")
 		}
+		if len(convo) == 0 {
+			if cfg.FinishHook != nil {
+				cfg.FinishHook(convo)
+			}
+			return Errorf("threadreader: no convo for thread %s", cfg.E.ThreadID)
+		}
 		var caller mllm.ChatMessage
 		t2 := time.Now()
 		// generate, running all [mllm.StreamHandler] funcs
+		// see [odefaults.Generator] for default implementation
 		convo, caller, err = Custom.GeneratorFunc(ctx, cfg, convo)
 		if err != nil {
 			if cfg.FinishHook != nil {
@@ -233,7 +245,9 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		Slog().Debug("stream complete", "convo_size", len(convo), "top_id", convo.Top().MessageID, "d", time.Since(t2), "since", time.Since(t1).String())
 
 		// NORMAL DONE EXIT
-		if len(caller.ToolCalls) == 0 || NoRunner {
+		//
+		// caller can nudge to return to work, that is out of scope for this loop
+		if len(caller.ToolCalls) == 0 || NoRunner || (cfg.LimitRounds > 0 && nround >= cfg.LimitRounds) {
 			if cfg.FinishHook != nil {
 				cfg.FinishHook(convo) // with caller at top
 			}
@@ -282,79 +296,4 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		cfg.FinishHook(convo)
 	}
 	return nil
-}
-
-var sleepBetween time.Duration // for testing
-
-func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMessages, cmd string) (mllm.ChatMessages, error) {
-	// make a fake run_bash tool call
-	call := mllm.Call[map[string]any]{
-		ID:    "call_gm0bbxs7", // TODO: make new ID? seems to work..
-		Index: 0,
-		Type:  "function",
-		Function: mllm.Function[map[string]any]{
-			Name: builtintools.BashTool().GetName(),
-			Arguments: map[string]any{
-				"cmdline": cmd,
-			},
-		},
-	}.ToRaw() // ToRaw for double-encode
-	hooktoolenv := orchardenv.OKENVA()
-	{ // get extended hook env available
-		at := convo.TopRoleIndex("assistant")
-		if at < 0 {
-			return convo, fmt.Errorf("not enough messages woops")
-		}
-		top2 := convo[at:]
-		caller := top2[0]
-		if len(caller.ToolCalls) == 0 {
-			return convo, fmt.Errorf("didnt find calls, woops: %q from %v", top2.Roles(), caller)
-		}
-		toolcall := caller.ToolCalls[0] // TODO: multi, might need change sig
-		var realcall mllm.Call[json.RawMessage]
-		if err := json.Unmarshal(toolcall, &realcall); err != nil {
-			return convo, err
-		}
-		toolname := realcall.Function.Name
-		toolargs := string(realcall.Function.Arguments)
-		hooktoolenv = append(hooktoolenv, "TOOL_NAME="+toolname, "TOOL_ARGS="+toolargs) // TODO: more env
-	}
-	// run the command in bash
-	bashout, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
-		bashtooler.RunParams{
-			WorkingDir: ".",
-			Args:       []string{"/dev/stdin"},
-			AddEnviron: hooktoolenv,
-			RawOnly:    true, // empty = skip adding to convo
-		},
-	)
-	if err != nil { // not a non-zero exit
-		return convo, fmt.Errorf("post-tool hook %q: %w", cmd, err)
-	}
-	if len(strings.TrimSpace(bashout)) == 0 {
-		Slog().Debug("toolhook no output ✅")
-		return convo, nil // minify
-	}
-	// add assistant-tool combo for parser
-	js, _ := json.Marshal(string(call.Function.Arguments))
-	call.Function.Arguments = js // double-encode args for /v1/ endpoint
-	callstring := call.ToJSON()
-	convo = append(convo,
-		*mllm.Message{Role: "assistant", ToolCalls: []json.RawMessage{callstring}}.
-			ToThreadMessage("auto", cfg.E.ThreadID),
-		*mllm.ReplyTool(call, bashout).
-			ToThreadMessage("auto", cfg.E.ThreadID),
-	)
-	if cfg.NonTextHook != nil { // TODO: use pretext hook and streamhandler? need test with TUI
-		if err := cfg.NonTextHook(convo[len(convo)-2].Message); err != nil {
-			return convo, err
-		}
-	}
-	if cfg.NonTextHook != nil {
-		if err := cfg.NonTextHook(convo[len(convo)-1].Message); err != nil {
-			return convo, err
-		}
-	}
-	Slog().Info("added toolhook outputs", "top", convo.TopN(2))
-	return convo, nil
 }

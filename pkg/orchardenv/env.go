@@ -86,3 +86,35 @@ func OKENVMAP() map[string]string {
 	}
 	return envmap
 }
+
+var internalnames = []string{"ORCHARD_NOW", "ORCHARD_CONFIG"}
+
+// ExtendedOKENVMAP for clear reset
+func ExtendedOKENVMAP() map[string]string {
+	envmap := map[string]string{}
+	for _, a := range []([]string){OKENVNAMES(), internalnames} {
+		for _, v := range a {
+			if _, found := envmap[v]; !found { // allow dot env to override per-tool
+				e := os.Getenv(v)
+				if e != "" {
+					envmap[v] = e
+				}
+			}
+		}
+	}
+	return envmap
+}
+
+// for clear env
+var dbpath = ""
+
+func SetOrchardDB(path string) {
+	dbpath = path
+}
+
+func DatabasePath() string {
+	if dbpath == "" {
+		dbpath = os.Getenv("ORCHARD_DB")
+	}
+	return dbpath
+}
