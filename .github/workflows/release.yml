@@ -27,7 +27,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: latest
+          go-version: stable
       - name: Go Vet
         run: |
           go vet
