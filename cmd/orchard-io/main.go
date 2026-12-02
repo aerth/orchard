@@ -129,7 +129,7 @@ func main() {
 	if toolWriter == nil {
 		toolWriter = getToolCallOut()
 	}
-	if usageWriter == nil {
+	if !mllm.HideUsageStats {
 		usageWriter = getUsageOut()
 	}
 	orchard.Slog = mllm.Slog // get -q -v flags
