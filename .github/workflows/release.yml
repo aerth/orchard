@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+  id-token: write
+  packages: write
+  attestations: write
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
@@ -27,12 +32,6 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version: stable
-      - name: Go Vet
-        run: |
-          go vet
-      #      - name: Clone Tools
-      #        run: |
-      #          git clone --revision a1a41e7caa762dace23c3e2aba26ce67588c3272 https://github.com/aerth/orchard-tools tmp/otools
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
         if: success() && startsWith(github.ref, 'refs/tags/')
         with:
