@@ -19,10 +19,6 @@ env:
 jobs:
   auto-release:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
