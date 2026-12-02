@@ -20,6 +20,8 @@ import (
 // LLM2 may replace the default model (used by bash guardian)
 var LLM2 = mllm.Default
 
+const BashToolName = "run_bash"
+
 func BashTool() mllm.Tool {
 	return mllm.Tool{
 		Spec: mllm.Spec(`{
