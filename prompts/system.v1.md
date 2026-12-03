@@ -22,7 +22,7 @@ Avoid editing more than a few lines at a time.
 During long task runs, use the notify_send tool to keep the user informed without breaking the loop.
 {{end -}}
 {{- with .CurrentTime -}}
-Current Time (confirmed) {{.}}
+{{.}}
 {{end -}}
 {{if .WorkingDirectory -}}
 Current Working Directory: {{.WorkingDirectory}}
