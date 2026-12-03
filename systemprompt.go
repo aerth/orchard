@@ -25,6 +25,8 @@ var systemprompttemplate = prompts.GetTemplate("system.v1.md")
 func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 	var wd, homedir, now string
 	switch cfg.PromptType {
+	case -1:
+		return "", nil
 	case 0:
 		var err error
 		wd, err = os.Getwd()

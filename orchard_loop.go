@@ -57,7 +57,9 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 	var err error
 
 	// generate new sticky system prompt for this run
-	sprompt, err = sfn(cfg.StateConfig)
+	if sfn != nil {
+		sprompt, err = sfn(cfg.StateConfig)
+	}
 	if cfg.PromptPrefix != "" {
 		sprompt = cfg.PromptPrefix + "\n" + sprompt
 	}
@@ -66,6 +68,12 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 	}
 	if err != nil {
 		return convo, mllm.ChatMessage{}, Errorf("SystemPrompt: %w", err)
+	}
+
+	// in case of no systempromptfunc
+	if sprompt == "" && convo[0].Role == "system" {
+		sprompt = convo[0].Content
+		convo = convo[1:]
 	}
 
 	// compression P1 (entire convo pre-limit)
@@ -100,7 +108,9 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 	}
 
 	// new slice with sticky
-	convox = append(mllm.ChatMessages{{Role: "system", Content: sprompt}}, convox...)
+	if sprompt != "" {
+		convox = append(mllm.ChatMessages{{Role: "system", Content: sprompt}}, convox...)
+	}
 	// compression P2 (preferred, only the limited convo)
 	if cfg.PreTextHookEditP2 != nil {
 		if convox, err = cfg.PreTextHookEditP2(ctx, convox); err != nil {
