@@ -35,7 +35,7 @@ func main() {
 		AddSource: false,
 		Level:     &sloglvl,
 	})))
-	prefix := ""
+	customSystemPrompt := ""
 	suffix := ""
 	dbflag := false
 	var thinkWriter io.Writer //= os.Stderr // text stream. will break '2> >(jq)' unless --think-fd 3
@@ -59,7 +59,7 @@ func main() {
 	flag.DurationVar(&sleepDur, "toolslow", sleepDur, "sleep duration after tool response is created. set 0 to make quick. or 1s 2s 3s etc")
 	var nollm bool
 	flag.BoolVar(&nollm, "print-system", nollm, "print the request and exit before performing it")
-	flag.StringVar(&prefix, "system", prefix, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
+	flag.StringVar(&customSystemPrompt, "system", customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
 	addToolWhitelist := func(toolName string) error {
 		toolName = strings.ReplaceAll(toolName, ",", " ")
 		allowedToolNames = append(allowedToolNames, strings.Fields(toolName)...)
@@ -171,11 +171,12 @@ func main() {
 	}
 	client.E.Handlers = append(client.E.Handlers, client.E.StreamWriter.New())
 	client.Toolbox = orchard.AllTools
-	if prefix != "" {
-		orchard.Custom.PromptPrefix = prefix
+	if customSystemPrompt != "" {
+		client.PromptType = 2
+		client.Suffix = customSystemPrompt
 	}
 	if suffix != "" {
-		orchard.Custom.PromptSuffix = suffix + "\n" + orchard.Custom.PromptSuffix
+		client.Suffix = suffix + "\n" + client.Suffix
 	}
 
 	if dir := os.Getenv("ORCHARD_TOOLS"); dir != "" {
