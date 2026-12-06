@@ -174,8 +174,10 @@ var NoRunner bool
 // see also [mllm.]
 func Flags(sloglvl *slog.LevelVar) {
 	// mllm
-	flag.BoolVar(&mllm.HideThink, "hide-think", mllm.HideThink, "hide thinking when thinking is enabled")
-	flag.IntVar(&mllm.TruncateLogToolOutChars, "hide-tools", mllm.TruncateLogToolOutChars, "for printing, truncate tool output to this many chars. negative = infinite, zero = hidden")
+	flag.BoolVar(&mllm.Defaults.HideThink, "hide-think", mllm.Defaults.HideThink, "hide thinking when thinking is enabled")
+	// hide usage
+	flag.BoolVar(&mllm.Defaults.HideUsageStats, "hide-usage", mllm.Defaults.HideUsageStats, "hide usage when usage is enabled")
+	flag.IntVar(&mllm.Defaults.TruncateLogToolOutChars, "hide-tools", mllm.Defaults.TruncateLogToolOutChars, "for printing, truncate tool output to this many chars. negative = infinite, zero = hidden")
 	flag.BoolVar(&NoRunner, "no-run", NoRunner, "experimental: for external tool runner, use --tool-fd")
 
 	// defaults

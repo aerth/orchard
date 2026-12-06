@@ -157,12 +157,10 @@ func TestO1(t *testing.T) {
 		t.SkipNow()
 		return
 	}
-	threadReader := func(ctx context.Context, threadID uuid.UUID) (mllm.ChatMessages, error) {
-		return mllm.ChatMessages{{
-			Role:    "user",
-			Content: "explain the current dir repo, what does it do? examine the main files, not the test files",
-		}}, nil
-	}
+	convo := mllm.ChatMessages{{
+		Role:    "user",
+		Content: "explain the current dir repo, what does it do? examine the main files, not the test files",
+	}}
 	tools := orchard.AllTools
 	threadID := uuid.Nil()
 	ctx := t.Context()
@@ -171,15 +169,15 @@ func TestO1(t *testing.T) {
 	var add mllm.ChatMessages
 	e := mllm.Default()
 	e.ThreadID = threadID
-	err := orchard.Create(ctx, orchard.Config{
+	err := orchard.Config{
 		E: e,
 		FinishHook: func(x mllm.ChatMessages) {
 			add = x
 		},
-		ThreadReader: threadReader, Toolbox: tools,
+		Toolbox:          tools,
 		Think:            think,
 		SystemPromptFunc: nil,
-	})
+	}.Run(ctx, convo)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,13 +210,13 @@ func TestO2(t *testing.T) {
 	ctx := t.Context()
 	think := "none"
 	mllm.DefaultOptions.Debug = 2
-	var add mllm.ChatMessages
 
 	e := mllm.Default()
 	e.ThreadID = threadID
+	var add mllm.ChatMessages
 	err = orchard.Config{
-		FinishHook: func(convo mllm.ChatMessages) {
-			add = convo
+		FinishHook: func(latestconvo mllm.ChatMessages) {
+			add = latestconvo
 		},
 		Toolbox: tools,
 		Think:   think,
@@ -265,9 +263,7 @@ func TestEmpty(t *testing.T) {
 				if true { // fun
 					Flip(convo)
 					cfg.Toolbox = nil
-					cfg.SystemPromptFunc = func(sc orchard.StateConfig) (string, error) {
-						return "", nil
-					}
+					cfg.PromptType = -1
 				}
 			}
 		})

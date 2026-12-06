@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"uuid"
 
 	"github.com/aerth/mostly/godotenv"
 	"github.com/aerth/mostly/mllm"
@@ -18,6 +19,9 @@ func main() {
 
 	// get prompt somehow
 	i := slices.Index(os.Args, "--prompt")
+	if i < 0 {
+		i = slices.Index(os.Args, "-p")
+	}
 	prompt := strings.Join(os.Args[i+1:], " ")
 	if i < 0 || strings.TrimSpace(prompt) == "" {
 		println("usage: " + os.Args[0] + " --prompt tell me what i can build with this library")
@@ -35,8 +39,15 @@ func main() {
 		//orchard.AllTools = append(orchard.AllTools, box...) // append for keeping bash tool
 	}
 
+	wd, err := os.Getwd()
+	if err != nil {
+		mllm.Defaults.Thread = uuid.New()
+	} else {
+		mllm.Defaults.Thread = mllm.ThreadHasher(wd)
+	}
+
 	// run with default options (temperature, rounds-limit, convo-limit)
-	err := orchard.New().Run(ctx, mllm.ChatMessages{{Role: "user", Content: prompt}})
+	err = orchard.New().Run(ctx, mllm.ChatMessages{{Role: "user", Content: prompt}})
 	if err != nil {
 		println("Error:", err.Error())
 		os.Exit(2)

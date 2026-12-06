@@ -505,7 +505,12 @@ func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error), readFil
 		}
 
 		if len(toolsMap) == 0 {
-			mllm.Slog().Warn("no tools in map", "box", subDirName)
+			if !slices.Contains([]string{
+				"private",
+				"tmp",
+			}, subDirName) {
+				mllm.Slog().Warn("no tools in map", "box", subDirName)
+			}
 			continue
 		}
 		mllm.Slog().Debug("adding toolbox", "box", subDirName, "tools", len(toolsMap), "available", alphabeticalToolnames)

@@ -37,6 +37,7 @@ var okkeys = []string{
 	"LANG",
 	"TERM",
 	"WAYLAND_DISPLAY",
+	"HYPRLAND_INSTANCE_SIGNATURE",
 	"DISPLAY",
 	"DBUS_SESSION_BUS_ADDRESS",
 	"CUDA_PATH",
@@ -44,6 +45,15 @@ var okkeys = []string{
 	"PYTHONPATH",
 	"VIRTUAL_ENV",
 	"NODE_ENV",
+	// go stuff
+	"GOWORK",
+	"GOPATH",
+	"GOBIN",
+	"GOCACHE",
+	"GOTOOLCHAIN",
+	"GOFLAGS",
+	"GO111MODULE",
+	"GODEBUG",
 }
 
 // RemoveOKEnv if app doesnt want certain environment in tool calls

@@ -13,6 +13,7 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
+	"github.com/aerth/orchard/pkg/systemprompts"
 	"gorm.io/gorm"
 )
 
@@ -25,14 +26,21 @@ func NewDefaultWriter() mllm.W1 {
 		ThinkWriter: tw,
 		ToolWriter:  to,
 		UsageWriter: uo,
-		ThinkPre:    mllm.DefaultThinkPre,
-		ThinkPost:   mllm.DefaultThinkPost,
+		ThinkPre:    mllm.Defaults.ThinkPre,
+		ThinkPost:   mllm.Defaults.ThinkPost,
 	}
 }
 
-// New creates a config. Add Tools, Hooks and call Run.
+// New creates a orchard config, for agentic runs. Add Tools, Hooks and call Run.
 func New() Config {
 	e := mllm.Default()
+	e.StreamWriter = NewDefaultWriter()
+	if defaults.Think == nil {
+		s := os.Getenv("LLM_THINK")
+		if s != "" {
+			defaults.Think = s
+		}
+	}
 	x := Config{
 		E:            e,
 		Think:        defaults.Think,
@@ -66,26 +74,19 @@ type Config struct {
 	LimitHistory int // loop option, infinite less than 0 (default 20)
 	LimitRounds  int // loop option, infinite less than 0 (default -1)
 
-	PromptPrefix string // copied from [Custom.PromptPrefix]
-	PromptSuffix string // copied from [Custom.PromptSuffix]
+	PromptPrefix string // post-promptfunc
+	PromptSuffix string // post-promptfunc
 
 	Hooks `json:"-"` // hooks
 
-	StateConfig `json:"-"`
+	systemprompts.StateConfig `json:"-"`
 
 	UserConfig `json:"-"`
 	PromptType int
 }
 type UserConfig struct {
 	UserName string // for From in user messages
-	PromptPackage
-}
-
-// StateConfig for sticky system prompt
-type StateConfig struct {
-	Role       string
-	SkillNames []string
-	ToolNames  []string // unstable{}.Names(ocfg.Toolbox)
+	systemprompts.PromptPackage
 }
 
 type Hooks struct {
@@ -100,7 +101,7 @@ type Hooks struct {
 	// Wrapper pseudocode: cfg.SystemPromptFunc = func(st){cfg.DefaultSystemPrompt(st)}
 	//
 	// Deprecated: not stable interface, use at your own risk
-	SystemPromptFunc func(StateConfig) (string, error)
+	SystemPromptFunc func(int, systemprompts.StateConfig, systemprompts.PromptPackage) (string, error)
 
 	PreTextHook func() error // UI hook (for example, insert new pending message to switch [mllm.StreamHandler] to)
 
@@ -120,10 +121,6 @@ type Hooks struct {
 	NonTextHook func(mllm.Message) error // UI Hook: for rendering tool outputs after running tool
 
 	FinishHook func(fullconvo mllm.ChatMessages) // UI Hook: after [Create] is finished with all rounds
-}
-
-func (f Hooks) SystemPrompt(st StateConfig) (string, error) {
-	return f.SystemPromptFunc(st)
 }
 
 var sleepBetween time.Duration // for testing
@@ -165,35 +162,15 @@ func (cfg *Config) Normalized() error {
 	return nil
 }
 
-// Create reads ThreadReader and calls [runConvo].
-//
-// All output is managed by using hooks for example [Config.PreTextHook]  [Config.NonTextHook]
-//
-// Deprecated: use [Config.Run] and bring convo
-func Create(ctx context.Context, cfg Config) error {
-	if err := cfg.Normalized(); err != nil {
-		return err
-	}
-	if cfg.ThreadReader == nil && cfg.DB != nil {
-		cfg.ThreadReader = cfg.GormThreadReader
-	}
-	if cfg.ThreadReader == nil {
-		return Errorf("unconfigured threadreader or missing db")
-	}
-	convo, err := cfg.ThreadReader(ctx, cfg.E.ThreadID)
-	if err != nil {
-		return Errorf("threadreader: %w", err)
-	}
-	Slog().Debug("thread_reader read convo", "len", len(convo))
-	return runConvo(ctx, cfg, convo)
-}
-
 // runConvo runs the main orchard loop, using cfg [Config.Normalized] until a final message (one with no tool calls) is generated.
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
 func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
+	if len(cfg.E.Handlers) == 0 && !cfg.E.StreamWriter.IsEmpty() {
+		cfg.E.Handlers = append(cfg.E.Handlers, cfg.E.StreamWriter.New())
+	}
 	if len(cfg.E.Handlers) == 0 {
-		return fmt.Errorf("need at least one StreamHandler configured to view/capture output")
+		return fmt.Errorf("need at least one StreamHandler configured to view/capture output, add orchard.Print, or use orchard.NewHandlerOut")
 	}
 	if err := cfg.Normalized(); err != nil {
 		return err
@@ -201,7 +178,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	if len(cfg.Toolbox) != 0 {
 		cfg.E.Tools = cfg.Toolbox.ToJSON()
 	}
-	//startLen := len(convo) // for system prompt
 	var err error
 	Slog().Debug("starting orchard loop", "max", cfg.LimitRounds, "max_history", cfg.LimitHistory, "think", cfg.Think, "at", len(convo))
 	t1 := time.Now()
@@ -255,7 +231,7 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		}
 		// RUN TOOLS
 		calls := caller.ToolCalls
-		if mllm.DebugLLM {
+		if mllm.Defaults.DebugLLM {
 			Slog().Info("running tools", "calls", len(calls), "convo_size", len(convo), "top", convo.Top())
 		}
 		for index := range calls { // might be multiple calls in one message

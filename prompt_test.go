@@ -7,9 +7,11 @@ import (
 	"strings"
 	"testing"
 	"text/template"
+	"time"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard"
+	"github.com/aerth/orchard/pkg/systemprompts"
 )
 
 func must1[T any](v T, err error) T {
@@ -24,8 +26,7 @@ func TestPrompt(t *testing.T) {
 	tpl := template.Must(template.New("").Parse(string(b)))
 	_ = tpl
 	t.Run("no tools", func(t *testing.T) {
-		ocfg := orchard.Config{}
-		got, err := ocfg.DefaultSystemPrompt(orchard.StateConfig{})
+		got, err := systemPrompt(orchard.New(), systemprompts.StateConfig{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +48,7 @@ func TestPrompt(t *testing.T) {
 		}
 		//
 		ocfg.ToolNames = mllm.ToolNames(ocfg.Toolbox)
-		got, err := ocfg.DefaultSystemPrompt(ocfg.StateConfig)
+		got, err := systemPrompt(ocfg, ocfg.StateConfig)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -142,12 +143,31 @@ func TestPrompt(t *testing.T) {
 			t.Fatal("oops")
 		}
 	})
+	t.Run("cacheable", func(t *testing.T) {
+		ocfg := orchard.Config{}
+		s1, err := systemPrompt(ocfg, ocfg.StateConfig)
+		if err != nil {
+			panic(err)
+		}
+		time.Sleep(time.Second * 2)
+		s2, err := systemPrompt(ocfg, ocfg.StateConfig)
+		if err != nil {
+			panic(err)
+		}
+		if s1 != s2 {
+			t.Fatal("wanted same")
+		}
+	})
+}
+
+func systemPrompt(ocfg orchard.Config, st systemprompts.StateConfig) (string, error) {
+	return systemprompts.DefaultSystemPrompt(ocfg.PromptType, st, ocfg.PromptPackage)
 }
 
 var debugging = os.Getenv("DEBUG_PROMPT") == "1"
 
 func getSystemPrompt(t *testing.T, ocfg orchard.Config) string {
-	s, err := ocfg.DefaultSystemPrompt(ocfg.StateConfig)
+	s, err := systemPrompt(ocfg, ocfg.StateConfig)
 	if err != nil {
 		t.Fatal(err)
 	}

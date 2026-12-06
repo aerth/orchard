@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
+	"github.com/aerth/orchard/pkg/systemprompts"
 )
 
 // _ PromptFunc    = odefaults{}.PromptFunc
@@ -42,15 +43,17 @@ var IsSticky = defaultIsSticky
 //
 // Returned convo does not have caller, and may be compressed
 func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessages) (mllm.ChatMessages, mllm.ChatMessage, error) {
-	if cfg.E.ThreadID == uuid.Nil() {
+	if cfg.DB != nil && cfg.E.ThreadID == uuid.Nil() {
 		return convo, mllm.ChatMessage{}, Errorf("nil thread id found")
+	} else if cfg.E.ThreadID == uuid.Nil() {
+		cfg.E.ThreadID = uuid.New()
 	}
 	//	startLen := len(convo) // for system prompt
-	sfn := cfg.DefaultSystemPrompt
+	sfn := systemprompts.DefaultSystemPrompt
 	if cfg.SystemPromptFunc != nil {
 		sfn = cfg.SystemPromptFunc
 	}
-	if mllm.DebugLLM {
+	if cfg.E.Options != nil && cfg.E.Options.Debug > 0 {
 		Slog().Info("convo", "size", len(convo), "top", convo.Top())
 	}
 	var sprompt string // new sticky system prompt each turn
@@ -58,7 +61,7 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 
 	// generate new sticky system prompt for this run
 	if sfn != nil {
-		sprompt, err = sfn(cfg.StateConfig)
+		sprompt, err = sfn(cfg.PromptType, cfg.StateConfig, cfg.PromptPackage)
 	}
 	if cfg.PromptPrefix != "" {
 		sprompt = cfg.PromptPrefix + "\n" + sprompt

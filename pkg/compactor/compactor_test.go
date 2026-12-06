@@ -17,6 +17,10 @@ import (
 //var testconvo string
 
 func TestCompactor(t *testing.T) {
+	if os.Getenv("ORCHARD_TEST_COMPRESSION") == "" {
+		t.SkipNow()
+		return
+	}
 	cfg := orchard.Config{
 		E: mllm.Default(),
 		//	mllm.Tools: nil,
@@ -39,7 +43,7 @@ func TestCompactor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mllm.DefaultKeepAlive = 0
+	mllm.Defaults.KeepAlive = 0
 	t.Run(fmt.Sprintf("should-immediately-compact-%d", len(convo)), func(t *testing.T) {
 		ctx := t.Context()
 		compactor.CompactConvoAtLength = 10

@@ -62,9 +62,9 @@ func getEnvironment(pyFilePath string) []string {
 	return eenv
 }
 
-// type ExecFunc = func(ctx context.Context, caller mllm.Message, toolCallIndex int) (mllm.ChatMessages, error)
 type (
-	ExecFunc         = mllm.CallFuncV1B
+	//ExecFunc         = mllm.callFuncV1B
+	ExecFunc         = func(ctx context.Context, args json.RawMessage) (any, error)
 	StaticExecFuncFS struct {
 		Name       string // eg: tooltest or read_file
 		readFile   func(string) ([]byte, error)
@@ -104,6 +104,7 @@ func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any
 func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any, error) {
 	caller1, _ := mllm.CtxCaller(ctx)
 	callIndex, _ := mllm.CtxCallIndex(ctx)
+	e, _ := mllm.CtxClient(ctx)
 	t1 := time.Now()
 	defer func() {
 		if d := time.Since(t1); d > time.Second {
@@ -133,7 +134,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 		return nil, fmt.Errorf("Tool %q is currently unavailable", s.Name)
 	}
 
-	if mllm.DebugLLM {
+	if e.Options != nil && e.Options.Debug > 0 {
 		mllm.Slog().Info("RUN TOOL", "function", caller.Function.Name, "args", caller.Function.Arguments)
 	}
 	var execArgs []string // positional

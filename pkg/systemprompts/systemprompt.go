@@ -1,4 +1,4 @@
-package orchard
+package systemprompts
 
 import (
 	"bytes"
@@ -22,9 +22,9 @@ var systemprompttemplate = prompts.GetTemplate("system.v1.md")
 // Uses working directory and current time. ToolNames must be provided in StateConfig
 //
 // cfg.StateConfig is not referenced.
-func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
+func DefaultSystemPrompt(promptType int, st StateConfig, cfgPromptPackage PromptPackage) (string, error) {
 	var wd, homedir, now string
-	switch cfg.PromptType {
+	switch promptType {
 	case -1:
 		return "", nil
 	case 0:
@@ -34,7 +34,7 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 			slog.Error("getwd", "err", err)
 			wd = fmt.Sprintf("Error getting working directory: %v", err) // give this one to llm too
 		}
-		now = time.Now().UTC().Format(time.DateTime + " MST")
+		now = time.Now().UTC().Format(time.DateOnly) // more cacheable than with time
 		homedir, err = os.UserHomeDir()
 		if err != nil {
 			slog.Error("getwd", "err", err)
@@ -48,7 +48,7 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 		wd = strings.TrimSuffix(wd, "/")
 	}
 	s, err := executeTemplate(systemprompttemplate, templateData{
-		PromptPackage:    cfg.PromptPackage,
+		PromptPackage:    cfgPromptPackage,
 		WorkingDirectory: wd,
 		CurrentTime:      now,
 		HomeDir:          homedir,
@@ -65,6 +65,12 @@ func (cfg Config) DefaultSystemPrompt(st StateConfig) (string, error) {
 
 var debugSystemPrompt = os.Getenv("DEBUG_SYSTEM_PROMPT") != ""
 
+// StateConfig for sticky system prompt
+type StateConfig struct {
+	Role       string
+	SkillNames []string
+	ToolNames  []string // unstable{}.Names(ocfg.Toolbox)
+}
 type PromptPackage struct {
 	Persona string // You are Orchard, ...
 	Prefix  string
