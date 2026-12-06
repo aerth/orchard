@@ -1,3 +1,4 @@
+SHELL := /bin/bash
 PREFIX ?= ${HOME}
 PKGS=./cmd/orchard-io ./cmd/orchard-lite ./pkg/bashtooler \
 	 ./pkg/bgjobs ./pkg/builtintools ./pkg/compactor ./pkg/orchardenv \
