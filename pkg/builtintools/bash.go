@@ -88,7 +88,7 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 			return "", fmt.Errorf("no bash guardian prompt found in this version")
 		}
 		for range 3 {
-			got, err := bashg.Generate(ctx,
+			got, err := bashg.Single(ctx,
 				bashguardprompt,
 				cmdline,
 				false)
