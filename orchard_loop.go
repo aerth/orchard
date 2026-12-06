@@ -73,12 +73,6 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		return convo, mllm.ChatMessage{}, Errorf("SystemPrompt: %w", err)
 	}
 
-	// in case of no systempromptfunc
-	if sprompt == "" && convo[0].Role == "system" {
-		sprompt = convo[0].Content
-		convo = convo[1:]
-	}
-
 	// compression P1 (entire convo pre-limit)
 	if cfg.PreTextHookEditP1 != nil {
 		if convo2, err := cfg.PreTextHookEditP1(ctx, convo); err != nil {
