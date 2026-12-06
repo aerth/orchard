@@ -39,7 +39,7 @@ func defaultIsSticky(v mllm.ChatMessage) bool {
 var IsSticky = defaultIsSticky
 
 // Generator implements [Custom.GeneratorFunc] for the default in [runConvo].
-// Creates a single message, does not run tools. Saves to cfg.DB if exists.
+// Creates **a single message, does not run tools**. Saves to cfg.DB if exists.
 //
 // Returned convo does not have caller, and may be compressed
 func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessages) (mllm.ChatMessages, mllm.ChatMessage, error) {
@@ -87,12 +87,12 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		}
 	}
 
-	// get only the non-aux messages
+	// PRE-system: get only the non-aux messages
 	convox := slices.DeleteFunc(slices.Clone(convo), func(v mllm.ChatMessage) bool {
 		return v.IsBlank() || v.Aux != nil
 	})
 
-	// limit history (tail)
+	// PRE-system: limit history (tail)
 	if cfg.LimitHistory > 0 && len(convox) > cfg.LimitHistory {
 		l := len(convox)
 		var sticky mllm.ChatMessages

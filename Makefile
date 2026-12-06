@@ -37,6 +37,7 @@ lint:
 lintfix:
 	@! golangci-lint run --fix . ./cmd/... ./pkg/...| grep -v '^0 issues.$$'
 testc:
+	rm -f bin/testc
 	gcc -Ibin -o bin/testc testdata/main.c bin/liborchard.so
 compile_commands.json: testdata/*.c
 	bear -- make testc

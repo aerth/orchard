@@ -14,17 +14,18 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
 	"unsafe"
+	"uuid"
 
 	"github.com/aerth/mostly/cancellable"
 	"github.com/aerth/mostly/fds"
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard"
-	"github.com/aerth/orchard/pkg/builtintools"
 	"github.com/aerth/orchard/pkg/toolboxes"
 )
 
@@ -67,8 +68,6 @@ func orchardtrace() *C.char {
 	return C.CString(fmt.Sprintf("%+v", latestError))
 }
 
-var threadID = "" // TODO: config
-
 // wr setup stream-to-fd with [orchard_setup_stream]
 //
 // default is to discard all and use cb callback
@@ -79,21 +78,7 @@ var defaultwr = mllm.W1{
 	UsageWriter: io.Discard,
 }
 
-var oids = [1024]struct {
-	wr   mllm.W1
-	ocfg *orchard.Config
-	ctx  cancellable.Cancellable
-}{}
-var oidmu sync.Mutex
-
-var (
-	errC = errors.New("cancelled from orchard_cancel")
-	cfg  = struct {
-		allowedTools []string // default none here
-		tools        mllm.Tools
-		think        any
-	}{}
-)
+var errC = errors.New("cancelled from orchard_cancel")
 
 //export orchard_cancel
 func orchard_cancel(oid C.int) {
@@ -113,44 +98,99 @@ func loadDynamicTools(dir string) mllm.Tools {
 	return box.AllTools()
 }
 
+var oids = [1024]I{}
+
+type I struct {
+	wr   mllm.W1
+	ocfg *orchard.Config
+	ctx  cancellable.Cancellable
+}
+
+var oidmu sync.Mutex
+
+// [oids]
+
+func getOid(oid C.int) *I {
+	return &oids[oid]
+}
+
 //export orchard_setup_easy
-func orchard_setup_easy(oid C.int, allowedToolsC *C.constchar) C.int {
+func orchard_setup_easy(oid C.int, allowedToolsC *C.constchar) (ret C.int) {
 	oidmu.Lock()
 	defer oidmu.Unlock()
+	in := getOid(oid)
+	if in.ctx != nil {
+		in.ctx.Cancel(errReplaced)
+	}
+	defer func() {
+		println("tools", len(in.ocfg.Toolbox))
+	}()
+	in.ctx = cancellable.New(context.Background())
+	if in.ocfg == nil {
+		o := orchard.New()
+		o.Toolbox = nil
+		o.E.ThreadID = uuid.New()
+		in.ocfg = &o
+		in.wr = defaultwr
+	}
+	println("tools", len(in.ocfg.Toolbox))
+
 	if allowedToolsC != nil {
 		allowedTools := slices.Compact(strings.Fields(strings.ReplaceAll(C.GoString(allowedToolsC), ",", " ")))
 		allowedTools = slices.DeleteFunc(allowedTools, func(v string) bool { return v == "" })
-		if len(allowedTools) == 1 && allowedTools[0] == "run_bash" {
-			// ok
-		} else if len(allowedTools) != 0 {
-			if d := os.Getenv("ORCHARD_TOOLS"); d != "" { // TODO: other way for caller
-				tools := loadDynamicTools(d)
-				if len(tools) == 0 {
-					println("no tools")
-				} else {
-					println("loaded tools:", len(tools))
-					tools = slices.DeleteFunc(tools, func(v mllm.Tool) bool {
-						return !slices.Contains(allowedTools, v.GetName())
-					})
-					fmt.Fprintf(os.Stderr, "filtered to %d tools: %q\n", len(tools), tools.Names())
-				}
-				if oids[oid].ocfg == nil {
-					o := orchard.New()
-					oids[oid].ocfg = &o
-				}
-				oids[oid].ocfg.Toolbox = tools
-			}
-			//} else {
-			//	fmt.Println("weird", allowedTools)
+		allowAll := len(allowedTools) == 1 && allowedTools[0] == "all"
+		bashOnly := len(allowedTools) == 1 && allowedTools[0] == "run_bash"
+		hasbash := slices.Contains(allowedTools, "all") || slices.Contains(allowedTools, "run_bash")
+		nobash := !hasbash
+		if len(allowedTools) == 0 {
+			in.ocfg.Toolbox = nil
+			return ret
 		}
+		d := os.Getenv("ORCHARD_TOOLS") // TODO: other way for caller to set tool dir
+
+		// ADD BASH
+		if bashOnly {
+			in.ocfg.Toolbox = orchard.AllTools
+			return ret
+		}
+		if !nobash {
+			in.ocfg.Toolbox = orchard.AllTools
+		}
+
+		// ADD TOOLBOXES
+		if d == "" {
+			_, err := os.Stat("../otools")
+			if err == nil {
+				d = "../otools"
+			}
+		}
+		if d == "" {
+			println("no toolbox dir")
+			return ret
+		}
+		tools := loadDynamicTools(d)
+		println("loaded toolbox tools:", len(tools))
+		if allowAll || len(tools) == 0 {
+			in.ocfg.Toolbox = append(in.ocfg.Toolbox, tools...)
+			return ret
+		}
+		tools = slices.DeleteFunc(tools, func(v mllm.Tool) bool {
+			return !slices.Contains(allowedTools, v.GetName())
+		})
+		in.ocfg.Toolbox = append(in.ocfg.Toolbox, tools...)
+		fmt.Fprintf(os.Stderr, "filtered to %d tools: %q\n", len(tools), tools.Names())
+	} else {
+		println("no allowed tools")
+		in.ocfg.Toolbox = nil
 	}
-	return 0
+	return ret
 }
 
 //export orchard_setup_thinking
 func orchard_setup_thinking(oid C.int, thinkvalue *C.constchar, fmtthinkpre, fmtthinkpost *C.constchar) C.int {
 	oidmu.Lock()
 	defer oidmu.Unlock()
+	in := getOid(oid)
 	think := any(C.GoString(thinkvalue))
 	switch think {
 	case "true":
@@ -158,38 +198,51 @@ func orchard_setup_thinking(oid C.int, thinkvalue *C.constchar, fmtthinkpre, fmt
 	case "false":
 		think = false
 	}
-	cfg.think = think
+	in.ocfg.Think = think
 	if fmtthinkpre != nil {
-		oids[oid].wr.ThinkPre = C.GoString(fmtthinkpre)
+		in.wr.ThinkPre = C.GoString(fmtthinkpre)
 	}
 	if fmtthinkpost != nil {
-		oids[oid].wr.ThinkPost = C.GoString(fmtthinkpost)
+		in.wr.ThinkPost = C.GoString(fmtthinkpost)
 	}
 	return 0
 }
 
 //export orchard_setup_stream
-func orchard_setup_stream(oid C.int, o, tw, tc, uo C.int) C.int {
+func orchard_setup_stream(oid C.int, o, tw, tc, uo C.int) (ret C.int) {
 	oidmu.Lock()
 	defer oidmu.Unlock()
-	wr := &oids[oid].wr
-	if wr == nil {
-		wr = &mllm.W1{}
-		oids[oid].wr = orchard.NewDefaultWriter()
+	in := getOid(oid)
+	wr := &in.wr
+	if wr.Writer == nil {
+		in.wr = orchard.NewDefaultWriter()
+		wr = &in.wr
 	}
 	if o > 0 {
 		wr.Writer, _ = fds.Get(int(o))
+		if wr.Writer == nil {
+			ret++
+		}
 	}
 	if tw > 0 {
 		wr.ThinkWriter, _ = fds.Get(int(tw))
+		if wr.ThinkWriter == nil {
+			ret++
+		}
 	}
 	if tc > 0 {
 		wr.ToolWriter, _ = fds.Get(int(tc))
+		if wr.ToolWriter == nil {
+			ret++
+		}
 	}
 	if uo > 0 {
 		wr.UsageWriter, _ = fds.Get(int(uo))
+		if wr.UsageWriter == nil {
+			ret++
+		}
 	}
-	return 0
+	return ret
 }
 
 var errReplaced = errors.New("replaced by other run")
@@ -202,48 +255,67 @@ var errReplaced = errors.New("replaced by other run")
 func orchard_easy(oid C.int, systemMessage, userMessage *C.constchar, cb func(c, t *C.char, doneok C.int) C.int) C.int {
 	defer func() {
 		if r := recover(); r != nil {
-			println(fmt.Sprint(r))
+			debug.PrintStack()
+			println("recovered from panic:", fmt.Sprint(r))
+			latestError = stackerr.Errorf("%v", r)
 		}
 	}()
+	always := os.Getenv("ORCHARD_PRINT") == "1"
+	system, user := conststr(systemMessage), conststr(userMessage)
+	ctx, convo, ocfg, wr := getConvo(oid, system, user)
 
-	oidmu.Lock()
-	oidmu.Unlock()
-	x := oids[oid]
-	if x.ctx != nil {
-		x.ctx.Cancel(errReplaced)
+	if cb == nil && wr.Writer == nil && !always {
+		latestError = stackerr.Errorf("no output, no callback")
+		return -1
 	}
-	x.ctx = cancellable.New(context.Background())
-	oids[oid] = x
-	if !slices.Contains(cfg.allowedTools, builtintools.BashToolName) {
-		orchard.AllTools = nil
+	if always && wr.Writer == nil {
+		wr = orchard.NewDefaultWriter()
 	}
-	ocfg := oids[oid].ocfg
-	if ocfg == nil {
-		o := orchard.New()
-		ocfg = &o
-	}
-	if systemMessage != nil {
-		ocfg.PromptType = -1 // use only systemMessage
-	}
-	ocfg.PreToolHook = func(ctx context.Context, name string, args map[string]any) error {
-		if slices.Contains(cfg.allowedTools, name) {
-			return nil
-		}
-		return stackerr.Errorf("tool not found")
-	}
-	ocfg.E.ThreadID = mllm.ThreadHasher(threadID)
-	ocfg.Toolbox = append(orchard.AllTools, cfg.tools...)
-	wr := x.wr
-	if cb == nil && wr.Writer != nil {
-		ocfg.E.Handlers = []mllm.StreamHandler{wr.New()}
+	if wr.Writer != nil {
+		ocfg.E.Handlers = append(ocfg.E.Handlers, wr.New())
 	} else {
 		ocfg.E.Handlers = []mllm.StreamHandler{
 			wr.New(), co{cb: cb}.fn,
 		}
 	}
+	if len(ocfg.Toolbox) < 1 {
+		latestError = stackerr.Errorf("no tools found")
+		return -2
+	}
+	println("orchard run start", ctx != nil, convo != nil, wr.Writer != nil, "tools:", fmt.Sprint(ocfg.Toolbox.Names()))
+	err := ocfg.Run(ctx, convo)
+	if err != nil {
+		latestError = stackerr.Errorf("%w", err)
+		return -1
+	}
+	return 0
+}
 
-	user, system := conststr(systemMessage), conststr(userMessage)
-	var convo mllm.ChatMessages
+func getConvo(oid C.int, system, user string) (ctx context.Context, convo mllm.ChatMessages, ocfgout orchard.Config, wr mllm.W1) {
+	oidmu.Lock()
+	defer oidmu.Unlock()
+	x := getOid(oid)
+	// writer if any
+	wr = x.wr
+	// ensure ctx
+	ctx = x.ctx
+	if ctx == nil {
+		panic("unconfigured (1)")
+	}
+
+	// ensure cfg
+	ocfg := x.ocfg
+	if ocfg == nil {
+		panic("unconfigured (2)")
+	}
+	if system != "" {
+		ocfg.PromptType = -1 // use only systemMessage
+	}
+
+	if ocfg.E.ThreadID == uuid.Nil() {
+		ocfg.E.ThreadID = uuid.New()
+	}
+	//	var convo mllm.ChatMessages
 	if system != "" {
 		convo = mllm.ChatMessages{
 			{Role: "system", Content: system},
@@ -254,13 +326,7 @@ func orchard_easy(oid C.int, systemMessage, userMessage *C.constchar, cb func(c,
 			{Role: "user", Content: user},
 		}
 	}
-
-	err := ocfg.Run(x.ctx, convo)
-	if err != nil {
-		latestError = err
-		return -1
-	}
-	return 0
+	return ctx, convo, *ocfg, wr
 }
 
 func conststr(cs *C.constchar) string {

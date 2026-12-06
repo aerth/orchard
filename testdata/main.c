@@ -7,13 +7,11 @@ int streamer(char *o, char *th, int is_done) {
   printf("GOT");
   if (o != NULL) {
     printf("%s", o);
-    fflush(stdout);
-    free(o);
+    fflush(stderr); // FLIPPED for example
   }
   if (th != NULL) {
     fprintf(stderr, "%s", o);
-    fflush(stderr);
-    free(o);
+    fflush(stdout); // FLIPPED for example
   }
   if (is_done) {
     printf("\n");
@@ -23,12 +21,13 @@ int streamer(char *o, char *th, int is_done) {
 }
 
 void oops() {
-  printf("Orchard run failed. Fetching error details...\n");
   // char *err = orcharderr();
   char *err = orchardtrace();
   if (err) {
-    printf("Error: %s\n", err);
+    printf("Found error: %s\n", err);
     free(err);
+  } else {
+    printf("Unknown error.\n");
   }
 }
 int main(int argc, char **argv) {
@@ -38,9 +37,19 @@ int main(int argc, char **argv) {
   }
   // 'oid' for this orchard run instance, setup and run.
   int oid = 0;
-  orchard_setup_stream(oid, 1, 2, 2, 2); // stdout , stderr
-  orchard_setup_easy(oid, "read_file_v2");
-  orchard_setup_thinking(oid, "low", "\033[2mThinking\n", "\nDone Thinkin'\033[0m\n");
+  int ret = 0;
+  ret = orchard_setup_easy(oid, "read_file_v2"); // DEMO: for now, limit tool to one. 
+  if (ret) {
+	return 2;
+  }
+  ret = orchard_setup_stream(oid, 1, 2, 2, 2); // stdout , stderr
+  if (ret) {
+	return 3;
+  }
+  ret = orchard_setup_thinking(oid, "low", "\033[2mThinking\n", "\nDone Thinkin'\033[0m\n");
+  if (ret) {
+	return 4;
+  }
   const char *sys = "you are a helpful assistant";
   const char *user = "";
   if (argc > 2) {
@@ -50,8 +59,8 @@ int main(int argc, char **argv) {
     user = argv[1];
   }
   printf("Running orchard_easy...\n");
-  int res = orchard_easy(oid, sys, user, NULL);
-  if (res) {
+  ret = orchard_easy(oid, sys, user, NULL);
+  if (ret) {
     oops();
   } else {
     fflush(stdout);
