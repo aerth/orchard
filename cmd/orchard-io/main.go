@@ -392,7 +392,7 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 
 	if generateFlag {
 		// generate completion
-		client.E.GenerateText(ctx, convo.Top().Content)
+		err = client.E.GenerateText(ctx, convo.Top().Content)
 	} else {
 		// orchard run
 		err = client.Run(ctx, convo)
