@@ -82,7 +82,7 @@ func argsGet(args map[string]json.RawMessage, name string) (any, bool) {
 //}
 
 func New(toolboxdir string) (mllm.Tools, error) {
-	deleteTools := strings.ReplaceAll(os.Getenv("DISABLE_TOOL_NAMES"), ",", " ")
+	deleteTools := strings.Fields(strings.ReplaceAll(os.Getenv("DISABLE_TOOL_NAMES"), ",", " "))
 	if toolboxdir == "" {
 		toolboxdir = os.ExpandEnv(os.Getenv("ORCHARD_TOOLS"))
 		if toolboxdir == "" {
