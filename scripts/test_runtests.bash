@@ -20,6 +20,7 @@ You are doing the simple task for orchestrating the test. Some tests have multip
 Do not run the steps yourself. the subagent should run the single script it is assigned.
 
 In this environment, each test takes around 30 seconds.
+You may start multiple sub-agents.
 
 
 EOF
