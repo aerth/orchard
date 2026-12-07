@@ -57,7 +57,7 @@ func BashTool() mllm.Tool {
 	}
 }
 
-var bashguardprompt, _ = prompts.Get("bashguard")
+var bashguardprompt, _ = prompts.Get("role.bashguard.txt")
 
 func AddGuardPrompt(lines string) {
 	if len(bashguardprompt) == 0 {
@@ -102,6 +102,10 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 			}
 			guardreplies = append(guardreplies, got.Content)
 		}
+	}
+	if len(guardreplies) != 3 {
+		slog.Warn("not running bash", "cmdline", cmdline, "guard_replies", guardreplies)
+		return "", fmt.Errorf("bash guardian did not reply correctly")
 	}
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "bash", "-c", cmdline)
