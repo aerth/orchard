@@ -103,8 +103,17 @@ func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any
 // Called by a ToolRunner
 func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any, error) {
 	caller1, _ := mllm.CtxCaller(ctx)
-	callIndex, _ := mllm.CtxCallIndex(ctx)
-	e, _ := mllm.CtxClient(ctx)
+	if len(caller1.ToolCalls) == 0 {
+		return nil, fmt.Errorf("no tool calls found in context (use mllm.WithCaller)")
+	}
+	callIndex, ok := mllm.CtxCallIndex(ctx)
+	if !ok {
+		return nil, fmt.Errorf("no call index found in context (use mllm.WithCallIndex)")
+	}
+	e, ok := mllm.CtxClient(ctx)
+	if !ok {
+		return nil, fmt.Errorf("no client found in context (use mllm.WithClient)")
+	}
 	t1 := time.Now()
 	defer func() {
 		if d := time.Since(t1); d > time.Second {
@@ -127,7 +136,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	}
 
 	if len(caller1.ToolCalls) != 0 && caller.Function.Name != s.Name {
-		slog.Warn("does not equal", "x", caller.Function.Name, "want", s.Name, "caller", caller1)
+		slog.Error("Toolbox tool name mismatch", "x", caller.Function.Name, "want", s.Name, "caller", caller1, "i", callIndex)
 		for i := range caller1.ToolCalls {
 			slog.Warn("debug:\n" + string(caller1.ToolCalls[i]))
 		}
