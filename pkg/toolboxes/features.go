@@ -23,6 +23,15 @@ func (f Features) Contains(name string) bool {
 	return slices.Contains(f.Names(), name)
 }
 
+func (f Features) Get(name string) (Feature, bool) {
+	for _, v := range f {
+		if v.Name == name {
+			return v, true
+		}
+	}
+	return Feature{}, false
+}
+
 var (
 	featureOptionNames = []string{"wait"} // Features to KEEP for arguments
 

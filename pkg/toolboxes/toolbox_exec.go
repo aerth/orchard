@@ -93,10 +93,32 @@ func makeExecFn(toolName string, params OrchParams, doInputEnv bool, readFile fu
 func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any, error) {
 	execFn := s.ExecV1
 	features := s.features
-	if features.Contains("job_id") && !features.Contains("wait") {
+	shouldWait := true
+	wf, hasWait := features.Get("wait")
+	argsmap, _ := toMap(args)
+	switch {
+	case hasWait && wf.Args == "true":
+		shouldWait = true
+	case hasWait:
+		shouldWait = string(argsmap["wait"]) == "true"
+	case features.Contains("job_id"):
+		shouldWait = false
+	default:
+		shouldWait = true
+	}
+	if !shouldWait {
 		execFn = BackgroundToolWrapFunc(execFn)
 	}
 	return execFn(ctx, args)
+}
+
+func toMap(args json.RawMessage) (map[string]json.RawMessage, error) {
+	var m map[string]json.RawMessage
+	err := json.Unmarshal(args, &m)
+	if err != nil {
+		return nil, stackerr.Errorf("%w", err)
+	}
+	return m, nil
 }
 
 // ExecV1 for [mllm.Tool.Exec]
