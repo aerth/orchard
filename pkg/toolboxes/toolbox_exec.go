@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"time"
 
@@ -104,6 +105,7 @@ func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any
 func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any, error) {
 	caller1, _ := mllm.CtxCaller(ctx)
 	if len(caller1.ToolCalls) == 0 {
+		debug.PrintStack()
 		return nil, fmt.Errorf("no tool calls found in context (use mllm.WithCaller)")
 	}
 	callIndex, ok := mllm.CtxCallIndex(ctx)
