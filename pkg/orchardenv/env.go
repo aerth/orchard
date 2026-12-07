@@ -54,6 +54,7 @@ var okkeys = []string{
 	"GOFLAGS",
 	"GO111MODULE",
 	"GODEBUG",
+	"ORCHARD_DEPTH", // recursion
 }
 
 // RemoveOKEnv if app doesnt want certain environment in tool calls
@@ -97,7 +98,7 @@ func OKENVMAP() map[string]string {
 	return envmap
 }
 
-var internalnames = []string{"ORCHARD_NOW", "ORCHARD_CONFIG", "ORCHARD_DEPTH"}
+var internalnames = []string{"ORCHARD_NOW", "ORCHARD_CONFIG"}
 
 // ExtendedOKENVMAP for clear reset
 func ExtendedOKENVMAP() map[string]string {
