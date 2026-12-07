@@ -97,7 +97,7 @@ func OKENVMAP() map[string]string {
 	return envmap
 }
 
-var internalnames = []string{"ORCHARD_NOW", "ORCHARD_CONFIG"}
+var internalnames = []string{"ORCHARD_NOW", "ORCHARD_CONFIG", "ORCHARD_DEPTH"}
 
 // ExtendedOKENVMAP for clear reset
 func ExtendedOKENVMAP() map[string]string {
