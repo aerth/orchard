@@ -17,11 +17,11 @@ import (
 	"uuid"
 
 	"github.com/aerth/mostly/fds"
-	"github.com/aerth/mostly/godotenv"
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard"
 	"github.com/aerth/orchard/pkg/compactor"
+	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/pkg/orchardyml"
 	"github.com/aerth/orchard/pkg/toolboxes"
 	"github.com/aerth/orchard/pkg/visions"
@@ -202,17 +202,7 @@ func main() {
 	}
 	mllm.Defaults.TruncateLogToolOutChars = 500
 
-	if envfile == "" {
-		envfile = "${XDG_CONFIG_HOME}/orchard/env"
-		if _, ok := os.LookupEnv("XDG_CONFIG_HOME"); !ok {
-			envfile = "${HOME}/.config/orchard/env"
-		}
-	}
-	if envfile != "none" {
-		if err := godotenv.Load(os.ExpandEnv(envfile)); err != nil {
-			println("error loading env", err.Error())
-		}
-	}
+	orchardenv.LoadEnv(envfile)
 	client := orchard.New()
 	if client.UserName == "" {
 		client.UserName = "Bob"
