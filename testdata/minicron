@@ -1,0 +1,6 @@
+#!/bin/bash
+sleeptime=60
+while "${@}"; do
+    sleep "${sleeptime}" || exit 1
+done
+
