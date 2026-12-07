@@ -62,7 +62,6 @@ func main() {
 	var nollm bool
 	flag.BoolVar(&nollm, "print-system", nollm, "print the request and exit before performing it")
 	flag.BoolVar(&genOnly, "generate", genOnly, "generate completion, no tool")
-	flag.StringVar(&customSystemPrompt, "system", customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
 	addToolWhitelist := func(toolName string) error {
 		toolName = strings.ReplaceAll(toolName, ",", " ")
 		allowedToolNames = append(allowedToolNames, strings.Fields(toolName)...)
@@ -148,7 +147,8 @@ func main() {
 		orchard.AllTools = nil
 		return nil
 	})
-	flag.StringVar(&customSystemPrompt, "system-prompt", customSystemPrompt, "use a custom system prompt instead of the default")
+	//flag.StringVar(&customSystemPrompt, "system-prompt", customSystemPrompt, "same as '--system' flag")
+	flag.StringVar(&customSystemPrompt, "system", customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
 
 	// TODO: better control for output
 	flag.BoolFunc("qqq", "disable slog, hide thinking/toolcalls/toolouts, only printing content to stdout", func(s string) error {
