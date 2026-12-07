@@ -9,6 +9,7 @@ logfile=/tmp/orchard-test.${testrun}.log
 echo "logfile=${logfile}" 
 sleep 1
 export ORCHARD_DB=$PWD/tmp/testdb.sqlite3
+export DISABLE_TOOL_NAMES=python
 bin/orchard-io "${@}" --log-level warn -think none 3>>$logfile 4>>$logfile 5>&2 1> >(tee -a $logfile 1>/dev/tty) 2> >(jq -c 1>&2) <<EOF
 We are testing orchard-io sub-agent system.
 Begin a test routine: use a single sub-agent, start with first numbered test step, delegating 'bash testdata/step1.bash', do not ls.
