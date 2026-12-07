@@ -91,6 +91,7 @@ func New(toolboxdir string) (mllm.Tools, error) {
 	got, err := NewToolboxFS(toolboxdir)
 	a := got.AllTools()
 	a = slices.DeleteFunc(a, func(t mllm.Tool) bool {
+		return slices.Contains(deleteTools, t.GetName())
 	})
 	return a, err
 }
