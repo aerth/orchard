@@ -88,7 +88,8 @@ func New(toolboxdir string) (mllm.Tools, error) {
 		toolboxdir = filepath.Join(toolboxdir, "toolboxes")
 	}
 	got, err := NewToolboxFS(toolboxdir)
-	return got.AllTools(), err
+	a := got.AllTools()
+	return a, err
 }
 
 const ToolboxManagerName = "toolbox_open"
