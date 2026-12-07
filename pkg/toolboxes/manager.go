@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/aerth/mostly/mllm"
 )
@@ -81,7 +82,7 @@ func argsGet(args map[string]json.RawMessage, name string) (any, bool) {
 //}
 
 func New(toolboxdir string) (mllm.Tools, error) {
-	deleteTools := os.Getenv("DISABLE_TOOL_NAMES")
+	deleteTools := strings.ReplaceAll(os.Getenv("DISABLE_TOOL_NAMES"), ",", " ")
 	if toolboxdir == "" {
 		toolboxdir = os.ExpandEnv(os.Getenv("ORCHARD_TOOLS"))
 		if toolboxdir == "" {
