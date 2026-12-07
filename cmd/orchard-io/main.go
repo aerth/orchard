@@ -28,14 +28,21 @@ import (
 	"gorm.io/gorm"
 )
 
-var sloglvl slog.LevelVar
+var (
+	sloglvl    slog.LevelVar
+	userPrompt = "" // --prompt flag, TODO: move somewhere
+)
 
 func main() {
+	if os.Getenv("ORCHARD_DEPTH") == "5" {
+		fmt.Println("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
+		os.Exit(1)
+	}
 	sloglvl.Set(slog.LevelInfo)
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 		AddSource: false,
 		Level:     &sloglvl,
-	})))
+	})).With("orchard", uuid.New().String()[:8]))
 	customSystemPrompt := ""
 	suffix := ""
 	dbflag := false
@@ -59,6 +66,7 @@ func main() {
 	var allowedToolNames []string
 	sleepDur := time.Second * 2
 	flag.DurationVar(&sleepDur, "toolslow", sleepDur, "sleep duration after tool response is created. set 0 to make quick. or 1s 2s 3s etc")
+	flag.StringVar(&userPrompt, "prompt", userPrompt, "prompt to use instead of reading stdin, may be a filepath if begins with / or ./ to read file")
 	var nollm bool
 	flag.BoolVar(&nollm, "print-system", nollm, "print the request and exit before performing it")
 	flag.BoolVar(&genOnly, "generate", genOnly, "generate completion, no tool")
@@ -400,7 +408,16 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 	if client.E.ThreadID == uuid.Nil() {
 		return nil, Errorf("no thread")
 	}
-	input, err := io.ReadAll(os.Stdin)
+	var err error
+	var input []byte
+	if userPrompt != "" {
+		input = []byte(userPrompt)
+		if filepath.IsAbs(userPrompt) || strings.HasPrefix(userPrompt, "./") {
+			input, err = os.ReadFile(userPrompt)
+		}
+	} else {
+		input, err = io.ReadAll(os.Stdin)
+	}
 	if err != nil {
 		return nil, err
 	}
