@@ -187,7 +187,8 @@ var ErrNoRunner = errors.New("no runner")
 // NOTE: runs PreToolHook and PostToolHook and finally NonTextHook
 //
 // TODO: simplify further: move hooks out of this replacable function. hook args prevent moving the hooks outside of this func for now [Create]
-func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller0 mllm.ChatMessage, index int) (mllm.ChatMessages, error) {
+func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.ChatMessage, index int) (mllm.ChatMessages, error) {
+	//slog.Info("we are running tools", "index", index)
 	if len(caller0.ToolCalls) <= index {
 		return nil, Errorf("out of range %d:%d", index, len(caller0.ToolCalls))
 	}
@@ -200,18 +201,18 @@ func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller0 mllm.ChatMe
 	}
 
 	/* mllm call stack, used by native tools */
-	ctx2 := ctx
-	ctx2 = mllm.WithClient(ctx2, cfg.E)
-	ctx2 = mllm.WithCaller(ctx2, caller0.Message)
-	ctx2 = mllm.WithCallIndex(ctx2, index)
-	ctx2 = mllm.WithCall(ctx2, call)
+	runnerCtx := ctxIn
+	runnerCtx = mllm.WithClient(runnerCtx, cfg.E)
+	runnerCtx = mllm.WithCaller(runnerCtx, caller0.Message)
+	runnerCtx = mllm.WithCallIndex(runnerCtx, index)
+	runnerCtx = mllm.WithCall(runnerCtx, call)
 	/* orchard config (convo is already in ctx) */
-	ctx2 = WithConfig(ctx2, cfg)
+	runnerCtx = WithConfig(runnerCtx, cfg)
 	args := call.Function.ArgsToMap()
 
 	// PreToolHook might bail early (if args combo is forbidden, etc)
 	if cfg.PreToolHook != nil {
-		if err := cfg.PreToolHook(ctx2, call.Function.Name, args); err != nil {
+		if err := cfg.PreToolHook(runnerCtx, call.Function.Name, args); err != nil {
 			return nil, Errorf("%w", err)
 		}
 	}
@@ -223,17 +224,19 @@ func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller0 mllm.ChatMe
 		return nil, Errorf("%w", ErrNoRunner)
 	}
 	slog.Debug("running tool", "name", call.Function.Name)
-	out, err = runner.Run(ctx2, call.Function.Name, args)
+
+	// either a native tool or a custom [toolboxes.Tool]
+	out, err = runner.Run(runnerCtx, call.Function.Name, args)
 	if err != nil {
 		Slog().Error("tool run", "err", err, "name", call.Function.Name)
-		out = Errorf("json decode call map: %w", err)
+		out = Errorf("tool runner: %w", err)
 	}
 
 	// prepare toolout message (call id, etc)
 	toolout := call.ReplyTool(out).ToThreadMessage(cfg.E.From, cfg.E.ThreadID)
 	if cfg.PostToolHook != nil {
 		// PostToolHook might cancel/deny/modify tool output
-		if err := cfg.PostToolHook(ctx, call.Function.Name, args, toolout); err != nil {
+		if err := cfg.PostToolHook(runnerCtx, call.Function.Name, args, toolout); err != nil {
 			return nil, Errorf("%w", err)
 		}
 	}
@@ -247,7 +250,7 @@ func (odefaults) ToolRunner(ctx context.Context, cfg Config, caller0 mllm.ChatMe
 		if err := BeforeStore(*toolout); err != nil {
 			return tooloutputs, Errorf("BeforeStore: %w", err)
 		}
-		if err := cfg.DB.Create(ctx, toolout); err != nil {
+		if err := cfg.DB.Create(runnerCtx, toolout); err != nil {
 			return tooloutputs, Errorf("db: %w", err)
 		}
 	}
