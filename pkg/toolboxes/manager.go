@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/aerth/mostly/mllm"
 )
@@ -89,6 +90,8 @@ func New(toolboxdir string) (mllm.Tools, error) {
 	}
 	got, err := NewToolboxFS(toolboxdir)
 	a := got.AllTools()
+	a = slices.DeleteFunc(a, func(t mllm.Tool) bool {
+	})
 	return a, err
 }
 
