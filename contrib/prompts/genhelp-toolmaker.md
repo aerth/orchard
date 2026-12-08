@@ -1,0 +1,11 @@
+Read ./pkg/toolboxes/parse.go and create a concise manual (in markdown).
+
+Output only the manual text.
+
+If any error, output ERROR: followed by an error message
+
+The manual is specifically for script writers ("tool makers"), who write scripts in Bash, Python, or Lua.
+
+Examples should be in fenced code blocks with the language bash, with a tiny section for python and lua.
+
+Begin by reading README.md tool section, and all non-test go files in ./pkg/toolboxes/

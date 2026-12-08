@@ -1,0 +1,11 @@
+Read ./pkg/toolboxes/features.go and create a concise manual (in markdown).
+
+Output only the manual text.
+
+If any error, output ERROR: followed by an error message
+
+The manual is specifically for script writers ("tool makers"), who use the features in their toolbox tool script.
+
+Examples should be in fenced code blocks with the language bash.
+
+Begin by reading README.md tool section, and all non-test go files in ./pkg/toolboxes/
