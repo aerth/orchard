@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -67,8 +68,9 @@ type (
 	//ExecFunc         = mllm.callFuncV1B
 	ExecFunc         = func(ctx context.Context, args json.RawMessage) (any, error)
 	StaticExecFuncFS struct {
-		Name       string // eg: tooltest or read_file
-		readFile   func(string) ([]byte, error)
+		Name string // eg: tooltest or read_file
+		// readFile   func(string) ([]byte, error)
+		toolmaker
 		params     OrchParams
 		doInputEnv bool
 		required   []string
@@ -77,16 +79,28 @@ type (
 	}
 )
 
+// tool needs readFile at runtime (toolcall => readFile(script_name) => python stdin)
+type toolmaker struct {
+	basepath string
+	readFile func(string) ([]byte, error)
+	readDir  func(name string) ([]fs.DirEntry, error)
+}
+
 // makeExecFn for [mllm.Tool.Exec]
-func makeExecFn(toolName string, params OrchParams, doInputEnv bool, readFile func(string) ([]byte, error), pyFilePath string, features []Feature) ExecFunc {
-	_ = toolName
+func (tmm toolmaker) makeExecFn(toolName string, params OrchParams, doInputEnv bool, pyFilePath string, features []Feature) ExecFunc {
+	if toolName == "" {
+		panic("toolName cannot be empty")
+	}
+	if pyFilePath == "" {
+		panic("tool path cannot be empty")
+	}
 	var required []string
 	for i := range params {
 		if params[i].IsRequired {
 			required = append(required, params[i].Name)
 		}
 	}
-	s := StaticExecFuncFS{Name: toolName, readFile: readFile, required: required, doInputEnv: doInputEnv, pyFilePath: pyFilePath, params: params, features: features}
+	s := StaticExecFuncFS{Name: toolName, toolmaker: tmm, required: required, doInputEnv: doInputEnv, pyFilePath: pyFilePath, params: params, features: features}
 	return s.ExecV2
 }
 
@@ -94,17 +108,19 @@ func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any
 	execFn := s.ExecV1
 	features := s.features
 	shouldWait := true
-	wf, hasWait := features.Get("wait")
-	argsmap, _ := toMap(args)
-	switch {
-	case hasWait && wf.Args == "true":
-		shouldWait = true
-	case hasWait:
-		shouldWait = string(argsmap["wait"]) == "true"
-	case features.Contains("job_id"):
-		shouldWait = false
-	default:
-		shouldWait = true
+	{ // feature wait:true wait:false or wait (arg option)
+		wf, hasWait := features.Get("wait")
+		argsmap, _ := toMap(args)
+		switch {
+		case hasWait && wf.Args == "true":
+			shouldWait = true
+		case hasWait && wf.Args == "false":
+			shouldWait = false
+		case hasWait:
+			shouldWait = string(argsmap["wait"]) == "true"
+		case features.Contains("job_id"):
+			shouldWait = false
+		}
 	}
 	if !shouldWait {
 		execFn = BackgroundToolWrapFunc(execFn)
@@ -237,17 +253,19 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	ext := filepath.Ext(pyFilePath)
 	mllm.Slog().Info("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
 	switch ext {
-	default: // TODO: add js,lua,others?
-		return nil, stackerr.Errorf("unknown extension: %q", ext)
 	case ".py":
 		outputMessage, err = bashtooler.RunPy(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".lua":
 		outputMessage, err = bashtooler.RunLua(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".bash":
 		outputMessage, err = bashtooler.RunBash(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+	case ".js":
+		panic("soon")
+	default:
+		outputMessage, err = bashtooler.RunExecutable(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	}
 	if err != nil {
-		outputMessage += fmt.Sprintf("Error running tool script %q: %s", shortish(pyFilePath), err.Error())
+		outputMessage += fmt.Sprintf("Error running tool script %q: %+v", shortish(pyFilePath), err)
 	}
 	return outputMessage, nil
 }

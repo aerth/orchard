@@ -45,6 +45,10 @@ func TestMain(m *testing.M) {
 				a.Value = slog.StringValue(fmt.Sprintf("%s#%d (%s)", filepath.Base(src.File), src.Line, filepath.Base(src.Function)))
 				return a
 			}
+			if a.Key == "err" {
+				a.Value = slog.StringValue(fmt.Sprintf("%+v", a.Value.Any()))
+				return a
+			}
 			return a
 		},
 	})))

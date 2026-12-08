@@ -27,6 +27,15 @@ func Init(newcleanenv func() []string) {
 	NewCleanEnviron = newcleanenv
 }
 
+func RunExecutable(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
+	return RunBashScript(ctx, bytes.NewReader([]byte(filename+` "${@}"`)),
+		RunParams{
+			WorkingDir: wd,
+			Args:       append([]string{"/dev/stdin"}, args...),
+			AddEnviron: environ,
+		})
+}
+
 func RunBash(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
 	b, err := readFile(filename)
 	if err != nil {
@@ -84,15 +93,16 @@ var EchoBash = false
 //
 // Non-zero exit will NOT return error, and instead added to output.
 func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (string, error) {
-	if stdinReal == nil {
-		return "", fmt.Errorf("missing stdin script")
-	}
-	stdin := new(bytes.Buffer)
-	if _, err := io.Copy(stdin, stdinReal); err != nil {
-		return "", stackerr.Errorf("reading stdin failed: %w", err)
-	}
-	if err := ValidateCommand(stdin.String()); err != nil {
-		return "", stackerr.Errorf("command validation failed: %w", err)
+	var stdin io.Reader
+	if stdinReal != nil {
+		stdinBuf := new(bytes.Buffer)
+		if _, err := io.Copy(stdinBuf, stdinReal); err != nil {
+			return "", stackerr.Errorf("reading stdin failed: %w", err)
+		}
+		if err := ValidateCommand(stdinBuf.String()); err != nil {
+			return "", stackerr.Errorf("command validation failed: %w", err)
+		}
+		stdin = stdinBuf
 	}
 	if DisableScripts {
 		return "The toolcall was parsed and would have ran, but is currently disabled.", nil

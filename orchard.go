@@ -150,14 +150,14 @@ func (cfg *Config) Normalized() error {
 		return Errorf("toolbox missing")
 	}
 	if err := cfg.E.ValidateConfig(cfg.Think); err != nil {
-		return err
+		return Errorf("%w", err)
 	}
 	_ = defaults.LimitHistory
 	if cfg.LimitHistory == 0 {
-		return fmt.Errorf("should set history limit in Config")
+		return Errorf("should set history limit in Config")
 	}
 	if cfg.LimitRounds == 0 {
-		return fmt.Errorf("should set rounds limit in Config")
+		return Errorf("should set rounds limit in Config")
 	}
 	return nil
 }
@@ -170,7 +170,7 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		cfg.E.Handlers = append(cfg.E.Handlers, cfg.E.StreamWriter.New())
 	}
 	if len(cfg.E.Handlers) == 0 {
-		return fmt.Errorf("need at least one StreamHandler configured to view/capture output, add orchard.Print, or use orchard.NewHandlerOut")
+		return Errorf("need at least one StreamHandler configured to view/capture output, add orchard.Print, or use orchard.NewHandlerOut")
 	}
 	if err := cfg.Normalized(); err != nil {
 		return err

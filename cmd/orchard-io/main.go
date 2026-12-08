@@ -73,9 +73,10 @@ func main() {
 	addToolWhitelist := func(toolName string) error {
 		toolName = strings.ReplaceAll(toolName, ",", " ")
 		allowedToolNames = append(allowedToolNames, strings.Fields(toolName)...)
+		slog.Info("allowed tools", "tools", allowedToolNames)
 		return nil
 	}
-	flag.Func("tool", "add one or comma/space-separated list of tools to be allowed (whitelisted). may be used multiple times.", addToolWhitelist)
+	flag.Func("tool", "whitelist add one or comma/space-separated list of tools to be allowed. may be used multiple times.", addToolWhitelist)
 	flag.BoolVar(&dbflag, "db", dbflag, "this program explicity requires this (boolean) '-db' flag before using $ORCHARD_DB sqlite database if env is set")
 	flag.BoolFunc("no-bash", "remove bash tool, only use toolboxes, alternatively select whitelist with -tool foo -tool bar -tool foo,bar", func(s string) error {
 		orchard.AllTools = nil
@@ -244,7 +245,7 @@ func main() {
 		}
 		box, err := toolboxes.NewToolboxFS(otools)
 		if err != nil {
-			slog.Error("toolbox load", "err", err)
+			slog.Error("toolbox load", "err", fmt.Sprintf("%+v", err)) // TODO: slog stackerr auto slog trace is broken?
 			os.Exit(1)
 		}
 		client.Toolbox = box.AllTools()
@@ -257,12 +258,13 @@ func main() {
 		client.Toolbox = slices.DeleteFunc(client.Toolbox, func(v mllm.Tool) bool {
 			return !slices.Contains(allowedToolNames, v.GetName())
 		})
-		if slices.Contains(allowedToolNames, "none") {
-			client.Toolbox = nil
-			orchard.AllTools = nil
-			client.E.Tools = nil
-		}
 	}
+	if slices.Contains(allowedToolNames, "none") {
+		client.Toolbox = nil
+		orchard.AllTools = nil
+		client.E.Tools = nil
+	}
+	slog.Info("all tools found", "tools", client.Toolbox.Names())
 	if err := main2(client, dbflag, sleepDur, checkConfigOnly, genOnly); err != nil {
 		fmt.Println("Error:", err)
 		log.Fatalf("fatal: %+v", err)

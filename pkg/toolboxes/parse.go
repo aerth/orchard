@@ -1,6 +1,9 @@
 package toolboxes
 
 import (
+	"encoding/json"
+	"iter"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,7 +15,19 @@ import (
 var debugToolGen = os.Getenv("DEBUG_TOOL_GEN") == "1"
 
 func parsePythonMetadata(filename string, content string) (description string, params OrchParams, requiredParamNames []string, features Features) {
-	lines := strings.SplitSeq(content, "\n")
+	if filename == "" {
+		panic("filename cannot be empty")
+	}
+	if content == "" {
+		panic("content cannot be empty")
+	}
+	var lines iter.Seq[string]
+	if content[0] == '{' { // spec.json file
+		description, params, requiredParamNames, features = parseJSONMetadata(filename, content)
+		return
+	} else {
+		lines = strings.SplitSeq(content, "\n")
+	}
 	commentPrefix := "#"
 	if strings.HasSuffix(filename, ".lua") {
 		commentPrefix = "--"
@@ -112,4 +127,14 @@ func parsePythonMetadata(filename string, content string) (description string, p
 		}
 	}
 	return description, params, requiredParamNames, features
+}
+
+func parseJSONMetadata(_, content string) (description string, params OrchParams, requiredParamNames []string, features Features) {
+	var fn ToolFunction
+	err := json.Unmarshal([]byte(content), &fn)
+	if err != nil {
+		slog.Error("parseJSONMetadata", "err", err)
+		return
+	}
+	return fn.Description, fn.Parameters.ToList(), fn.Parameters.Required, fn.Features
 }

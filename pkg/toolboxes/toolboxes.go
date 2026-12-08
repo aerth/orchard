@@ -4,10 +4,12 @@ package toolboxes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"iter"
 	"log"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
@@ -19,6 +21,7 @@ import (
 	"github.com/aerth/orchard/pkg/yoke"
 
 	"github.com/aerth/mostly/mllm"
+	"github.com/aerth/mostly/stackerr"
 )
 
 // AllTools does not include the manager t.ToolSpec()
@@ -98,11 +101,22 @@ type ToolFunction struct {
 	Name        string            `json:"name,omitempty"`
 	Description string            `json:"description,omitempty"`
 	Parameters  OrchParamsWrapper `json:"parameters"`
+	Features    Features          `json:"features,omitempty"`
 }
 type OrchParamsWrapper struct {
 	Type       string               `json:"type,omitempty"`
 	Required   []string             `json:"required,omitempty"`
 	Properties map[string]OrchParam `json:"properties"`
+}
+
+func (o OrchParamsWrapper) ToList() []OrchParam {
+	a := make([]OrchParam, len(o.Properties))
+	i := 0
+	for _, v := range o.Properties {
+		a[i] = v
+		i++
+	}
+	return a
 }
 
 func (t *Toolbox) ToolSpecs() Tools {
@@ -271,9 +285,9 @@ func NewToolboxFS(basepath string) (*ToolboxManager, error) {
 	if strings.HasPrefix(basepath, "~/") {
 		basepath = strings.Replace(basepath, "~/", os.ExpandEnv("$HOME")+"/", 1)
 	}
-	entries, err := os.ReadDir(basepath)
+	entries, err := os.ReadDir(basepath) // TODO: fs
 	if err != nil {
-		return nil, fmt.Errorf("toolbox scan: readdir %w", err)
+		return nil, stackerr.Errorf("toolbox scan: readdir %w", err)
 	}
 	entries = slices.DeleteFunc(entries, func(v fs.DirEntry) bool {
 		return !v.IsDir() || strings.HasPrefix(v.Name(), ".") || strings.HasPrefix(v.Name(), "disabled") || v.Name() == "tmp"
@@ -283,139 +297,211 @@ func NewToolboxFS(basepath string) (*ToolboxManager, error) {
 			mllm.Slog().Info("found entry filesystem toolbox", "e", entries[i])
 		}
 	}
-	return NewToolboxEntries(os.ReadDir, os.ReadFile, basepath, entries)
+	x, err := NewToolboxEntries(os.ReadDir, os.ReadFile, basepath, entries)
+	if err != nil {
+		return nil, stackerr.Errorf("toolbox scan: %w", err)
+	}
+	return x, nil
 }
 
-func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error), readFile func(name string) ([]byte, error), basepath string, entries []fs.DirEntry) (*ToolboxManager, error) {
+func isSupportedExtension(ext string) bool {
+	switch ext {
+	case ".py", ".bash", ".lua", ".js":
+		return true
+	default:
+		return false
+	}
+}
+
+func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.Tool, error) {
+	if subEntry.IsDir() {
+		return mllm.Tool{}, nil
+	}
+	ext := filepath.Ext(subEntry.Name())
+	scriptFilename := subEntry.Name()
+	toolName := scriptFilename
+	if isSupportedExtension(ext) {
+		toolName = strings.TrimSuffix(scriptFilename, ext)
+	}
+	scriptFilepath := filepath.Join(subDirPath, scriptFilename)
+
+	specFile, err := tmm.readFile(scriptFilepath + ".spec.json")
+	if err == nil {
+		slog.Info("found spec json for tool", "tool", toolName)
+	}
+	if errors.Is(err, os.ErrNotExist) { // normal, no spec.json. read the script.
+		if !isSupportedExtension(ext) {
+			return mllm.Tool{}, nil
+		}
+		specFile, err = tmm.readFile(scriptFilepath)
+	}
+	if err != nil {
+		return mllm.Tool{}, stackerr.Errorf("toolmaker readFile: %w", err)
+	}
+	if debugToolGen {
+		mllm.Slog().Info("creating toolbox tool", "box", filepath.Base(subDirPath), "name", toolName, "file", scriptFilepath, "name", scriptFilename)
+	}
+	contentBytes := specFile
+	if len(contentBytes) == 0 && !subEntry.IsDir() {
+		err = os.ErrNotExist
+	}
+	//	contentBytes, err := readFile(scriptFilepath)
+	if err != nil {
+		mllm.Slog().Warn("could not read file", "path", scriptFilepath, "err", err)
+		return mllm.Tool{}, nil
+	}
+
+	description, params, requiredParamNames, features := parsePythonMetadata(scriptFilepath, string(contentBytes))
+	if description == "" {
+		description = "Executes " + toolName
+	}
+	if debugToolGen {
+		log.Printf("found %d params for %q", len(params), toolName)
+	}
+
+	// get envs (future)
+	doInputEnv := false
+	if false {
+		var envsDetectedInScript []string
+		switch ext {
+		case ".py":
+			envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.PythonEnvironKeys)
+		case ".bash":
+			envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.BashEnvironKeys)
+		case ".lua":
+			envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.LuaEnvironKeys)
+		}
+		if err != nil {
+			mllm.Slog().Error("env detect", "err", err)
+		}
+
+		// doInputEnv feature TODO: remove doInputEnv and make into a feature ?
+		doInputEnv = slices.Contains(envsDetectedInScript, "INPUT_FILE")
+	}
+	//
+	// make the exec func for this tool
+	execFn := tmm.makeExecFn(toolName, params, doInputEnv, scriptFilepath, features)
+	var specjs json.RawMessage
+	// make the spec for this tool
+	{
+		par := OrchParamsWrapper{
+			Required:   requiredParamNames,
+			Properties: params.ToMap().Without(features.NamesForWithout()...),
+			Type:       "object",
+		}
+		spec := ToolFunction{Name: toolName, Description: description, Parameters: par}
+		specjs, _ = json.Marshal(spec)
+	}
+
+	// register tool
+	orchTool := Tool{
+		Spec: specjs,
+		Exec: execFn,
+	}
+	return orchTool, nil
+}
+
+// newToolboxEntry is a box of tools
+func newToolboxEntry(entry fs.DirEntry, subEntries []fs.DirEntry, tmm toolmaker) (Toolbox, error) {
+	if entry.Name() == "README.md" {
+		return Toolbox{}, nil
+	}
+	if !entry.IsDir() { // should not be here
+		mllm.Slog().Warn("skipping toolbox nonbox", "e", entry.Name())
+		return Toolbox{}, nil
+	}
+	subDirName := entry.Name()
+	if subDirName == "hidden" || subDirName == "disabled" {
+		return Toolbox{}, nil
+	}
+	// Ignore hidden directories like .git
+	if strings.HasPrefix(subDirName, ".") {
+		mllm.Slog().Error("skipping dotfile", "name", subDirName)
+		return Toolbox{}, nil
+	}
+
+	//subEntries, err := readDir(subDirPath)
+	//var err error
+	//if err != nil {
+	//	return Toolbox{}, stackerr.Errorf("subdir readdir: %w", err)
+	//}
+
+	subDirPath := filepath.Join(tmm.basepath, subDirName)
+	toolsMap := make(map[string]AnyTool)
+	var alphabeticalToolnames []string
+
+	for _, subEntry := range subEntries {
+		if strings.HasSuffix(subEntry.Name(), ".spec.json") {
+			continue
+		}
+		tool, err := singleEntry(subEntry, subDirPath, tmm)
+		if err != nil {
+			return Toolbox{}, stackerr.Errorf("singleEntry: %w", err) // TODO: not break
+		}
+		if tool.Spec == nil {
+			//		slog.Warn("no spec for func", "name", subEntry.Name())
+			continue
+		}
+		if tool.Exec == nil {
+			slog.Warn("no exec for func", "name", subEntry.Name())
+			continue
+		}
+		toolsMap[tool.GetName()] = tool
+	}
+	if len(toolsMap) == 0 {
+		if !slices.Contains([]string{
+			"private",
+			"tmp",
+		}, subDirName) {
+			mllm.Slog().Warn("no tools in map", "box", subDirName)
+		}
+		return Toolbox{}, nil
+	}
+	mllm.Slog().Debug("adding toolbox", "box", subDirName, "tools", len(toolsMap), "available", alphabeticalToolnames)
+	slices.Sort(alphabeticalToolnames)
+	return Toolbox{
+		Name:    subDirName,
+		Ordered: alphabeticalToolnames,
+		Tools:   toolsMap,
+	}, nil
+}
+
+func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error),
+	readFile func(name string) ([]byte, error),
+	basepath string, entries []fs.DirEntry,
+) (*ToolboxManager, error) {
 	var tbs Toolboxes
 
 	if len(entries) > MaxToolboxes {
-		return nil, fmt.Errorf("too many toolboxes (%d) > %d", len(entries), MaxToolboxes)
+		return nil, stackerr.Errorf("too many toolboxes (%d) > %d", len(entries), MaxToolboxes)
 	}
 	//log.Printf("Toolbox Directories: %q", entries)
 
+	var err error
 	for _, entry := range entries {
-		if entry.Name() == "README.md" {
-			continue
-		}
-		if !entry.IsDir() { // should not be here
-			mllm.Slog().Warn("skipping toolbox nonbox", "e", entry.Name())
-			continue
-		}
-		subDirName := entry.Name()
-		if subDirName == "hidden" || subDirName == "disabled" {
-			continue
-		}
-		// Ignore hidden directories like .git
-		if strings.HasPrefix(subDirName, ".") {
-			mllm.Slog().Error("skipping dotfile", "name", subDirName)
-			continue
-		}
-
-		subDirPath := filepath.Join(basepath, subDirName)
-		subEntries, err := readDir(subDirPath)
-		if err != nil {
-			return nil, fmt.Errorf("subdir readdir: %w", err)
-		}
-
-		toolsMap := make(map[string]AnyTool)
-		var alphabeticalToolnames []string
-
-		for _, subEntry := range subEntries {
-			if subEntry.IsDir() {
-				continue
-			}
-			ext := filepath.Ext(subEntry.Name())
-			switch ext {
-			case ".py", ".bash", ".lua":
-			default:
-				continue
-			}
-
-			scriptFilename := subEntry.Name()
-			toolName := strings.TrimSuffix(scriptFilename, ext)
-			scriptFilepath := filepath.Join(subDirPath, scriptFilename)
-			if debugToolGen {
-				mllm.Slog().Info("creating toolbox tool", "box", subDirName, "name", toolName, "file", scriptFilepath, "name", scriptFilename)
-			}
-			contentBytes, err := readFile(scriptFilepath)
+		var subEntries []fs.DirEntry
+		//var specFile []byte
+		if entry.IsDir() {
+			subEntries, err = readDir(filepath.Join(basepath, entry.Name()))
 			if err != nil {
-				mllm.Slog().Warn("could not read file", "path", scriptFilepath, "err", err)
-				continue
+				return nil, stackerr.Errorf("%w", err)
 			}
-
-			description, params, requiredParamNames, features := parsePythonMetadata(scriptFilepath, string(contentBytes))
-			if description == "" {
-				description = "Executes " + toolName
-			}
-			if debugToolGen {
-				log.Printf("found %d params for %q", len(params), toolName)
-			}
-
-			// get envs (future)
-			doInputEnv := false
-			if false {
-				var envsDetectedInScript []string
-				switch ext {
-				case ".py":
-					envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.PythonEnvironKeys)
-				case ".bash":
-					envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.BashEnvironKeys)
-				case ".lua":
-					envsDetectedInScript, err = GetFileEnvironDetect(contentBytes, rege.LuaEnvironKeys)
-				}
-				if err != nil {
-					mllm.Slog().Error("env detect", "err", err)
-				}
-
-				// doInputEnv feature TODO: remove doInputEnv and make into a feature ?
-				doInputEnv = slices.Contains(envsDetectedInScript, "INPUT_FILE")
-			}
-			//
-			// make the exec func for this tool
-			execFn := makeExecFn(toolName, params, doInputEnv, readFile, scriptFilepath, features)
-			var specjs json.RawMessage
-			// make the spec for this tool
-			{
-				par := OrchParamsWrapper{
-					Required:   requiredParamNames,
-					Properties: params.ToMap().Without(features.NamesForWithout()...),
-					Type:       "object",
-				}
-				spec := ToolFunction{Name: toolName, Description: description, Parameters: par}
-				specjs, _ = json.Marshal(spec)
-			}
-
-			// register tool
-			orchTool := Tool{
-				Spec: specjs,
-				Exec: execFn,
-			}
-			if _, already := toolsMap[toolName]; !already {
-				toolsMap[toolName] = orchTool
-			}
-			alphabeticalToolnames = append(alphabeticalToolnames, toolName)
-			if debugToolGen {
-				mllm.Slog().Info("added tool", "box", subDirName, "tool", toolName)
-			}
-		}
-
-		if len(toolsMap) == 0 {
-			if !slices.Contains([]string{
-				"private",
-				"tmp",
-			}, subDirName) {
-				mllm.Slog().Warn("no tools in map", "box", subDirName)
-			}
+		} else {
+			slog.Debug("skipping", "entry", entry.Name())
 			continue
 		}
-		mllm.Slog().Debug("adding toolbox", "box", subDirName, "tools", len(toolsMap), "available", alphabeticalToolnames)
-		slices.Sort(alphabeticalToolnames)
-		tbs = append(tbs, Toolbox{
-			Name:    subDirName,
-			Ordered: alphabeticalToolnames,
-			Tools:   toolsMap,
-		})
+		tb, err := newToolboxEntry(entry, subEntries, toolmaker{basepath: basepath, readFile: readFile, readDir: readDir})
+		if err != nil {
+			return nil, stackerr.Errorf("%w", err)
+		}
+		if tb.Name != "" {
+			if debugToolGen {
+				slog.Info("found toolbox", "name", tb.Name, "tools", len(tb.Tools), "ordered", len(tb.Ordered), "available", slices.Collect(tb.Names()))
+			}
+			tbs = append(tbs, tb)
+			//	} else {
+			//		slog.Warn("toolbox not parsed, missing name", "entry", entry.Name(), "err", err)
+		}
 	}
 
 	// Sort toolboxes by Name for stability
@@ -448,18 +534,18 @@ func (t *ToolboxManager) Exec(ctx context.Context, caller mllm.Message, callInde
 	err := json.Unmarshal(caller.ToolCalls[callIndex], &call)
 	if err != nil {
 		mllm.Slog().Error("toolbox manager Exec called", "err", err)
-		return nil, err
+		return nil, stackerr.Errorf("%w", err)
 	}
 	args := call.Function.Arguments
 	isToolNotMan := call.Function.Name != ToolboxManagerName
 	mllm.Slog().Info("executing toolbox manager", "isManagerTool", !isToolNotMan, "tool", call.Function.Name, "args", args)
 	toolboxName, ok := args.ArgString("name")
 	if !ok {
-		return nil, fmt.Errorf("need toolbox name to open (available: %q)", t.Toolboxes.Names())
+		return nil, stackerr.Errorf("need toolbox name to open (available: %q)", t.Toolboxes.Names())
 	}
 	toolbox, ok := t.Toolboxes.ByName(toolboxName)
 	if !ok {
-		return nil, fmt.Errorf("toolbox not found by name: %s", toolboxName)
+		return nil, stackerr.Errorf("toolbox not found by name: %s", toolboxName)
 	}
 	t.Toolbox = toolbox
 	x := "Toolbox opened. " + toolbox.DescribeOpened()
