@@ -1,61 +1,149 @@
-# Toolmaker's Guide to Tool Features
+# Orchard Toolbox Features — Manual for Script Writers
 
-This manual explains how to use **Features** in your tool scripts to automatically inject context-aware values (like `job_id` or `thread_id`) without requiring the LLM to provide them manually.
+Orchard toolbox scripts can declare **Features** — special parameters that are automatically injected by the Orchard runtime when your tool is called. Features let your script access contextual information (database path, thread ID, job IDs, etc.) and control execution behavior (synchronous vs. background).
 
-## Overview
-Features allow you to define parameters that Orchard will populate automatically at runtime. These are essentially internal "hidden" arguments used by the tool executor but not expected to be supplied by the LLM conversation.
-
-## Defining Features
-Add a `Feature` line in the comment block at the top of your tool script. The format is `Feature: <feature_name>`.
-
-When you define a feature, Orchard recognizes it as an internal dependency. If a feature has requirements (like `wait` requiring a `job_id`), they must also be declared as features.
-
-## Available Features
-
-### `wait`
-Used for long-running tasks where the tool needs to register a background job and wait for completion.
-- **Behavior**: Automatically generates a unique `job_id`, registers the job with the manager, and injects both the `job_id` and the `wait` status into the tool arguments.
-- **Requirements**: Requires `job_id` to be declared as a feature.
-
-### `job_id`
-Injects a unique UUID for the current job.
-- **Behavior**: Automatically generates a new UUID, registers it with the `bgjobs` manager, and injects it into the tool's arguments.
-
-### `thread_id`
-Injects the current conversation's thread ID.
-- **Behavior**: Retrieves the `ThreadID` from the LLM client context and injects it into the tool's arguments.
-
-### `database`
-Injects the path to the database.
-- **Behavior**: Retrieves the current database path from the environment and injects it into the tool's arguments.
-
-### `jobs_list`
-Injects a list of currently running background jobs.
-- **Behavior**: Retrieves the list of active jobs from the `bgjobs` manager and injects it into the tool's arguments.
-
-## Example Script
-See how to implement a tool that uses the `wait` feature to perform a long-running task.
+Features are declared in the comment header at the top of your tool script:
 
 ```bash
 #!/bin/bash
-# Description: Perform a long-running task and wait for it to finish.
-# Param: prompt - The prompt for the sub-agent [string] [required]
+# Description: My tool description
+# Param: name - The name to greet [string] [required]
+# Feature: wait
+# Feature: job_id
+```
+
+## Declaring Features
+
+Use `# Feature:` lines in your script's header comment block:
+
+```bash
+# Feature: wait
+# Feature: database
+# Feature: thread_id
+# Feature: job_id
+# Feature: jobs_list
+```
+
+A feature can also take arguments after its name:
+
+```bash
+# Feature: foo:bar baz
+```
+
+This parses into `Name="foo"` and `Args="bar baz"`.
+
+## Built-in Features
+
+The following feature names are recognized and automatically processed by Orchard:
+
+| Feature | What it injects | Notes |
+|---------|----------------|-------|
+| `database` | `argsmap["database"]` = path to the Orchard database file | Useful for tools that need to read/write persisted state |
+| `thread_id` | `argsmap["thread_id"]` = the current conversation thread ID | Identifies the ongoing chat/session |
+| `job_id` | `argsmap["job_id"]` = a newly generated UUID | Registers a background job; pairs with `wait: false` |
+| `jobs_list` | `argsmap["jobs_list"]` = list of all registered background jobs | Query running/queued jobs |
+| `wait` | No injection; controls sync vs. background execution | See Execution Mode below |
+
+### Example: database feature
+
+```bash
+#!/bin/bash
+# Description: Read from the orchard database
+# Param: query - SQL query to run [string] [required]
+# Feature: database
+echo "Database path: ${ARG_DATABASE}"
+sqlite3 "${ARG_DATABASE}" "${ARG_QUERY}"
+```
+
+### Example: job_id + wait (background job)
+
+```bash
+#!/bin/bash
+# Description: Start a long-running task
+# Param: prompt - Prompt for the sub-agent [string] [required]
 # Param: wait - Wait for task to finish [boolean] [required]
 # Param: job_id - job id uuid given by manager [string] [required]
 # Feature: wait
 # Feature: job_id
+echo "Job started: ${ARG_JOB_ID}"
+# ... do work ...
+```
 
-# The tool logic can now access $3 (job_id) and $2 (wait)
-# These are injected automatically by Orchard.
-if [[ "$2" == "true" ]]; then
-    echo "Starting job $3..."
-    # ... execute task ...
+## Execution Mode: `wait` Feature
+
+The `wait` feature controls whether the tool runs synchronously or in the background:
+
+- **`# Feature: wait`** (no args) — checks `argsmap["wait"]` for `"true"` or `"false"`.
+- **`# Feature: wait: true`** — always runs synchronously (waits for completion).
+- **`# Feature: wait: false`** — always runs in the background (returns immediately).
+- If `job_id` feature is present and `wait` is not explicitly `true`, the tool runs in the **background**.
+
+When running in the background, Orchard wraps the execution function so the tool call returns immediately while work continues.
+
+## How Features Are Passed to Your Script
+
+All feature parameters are passed to your script as environment variables with the prefix `ARG_` followed by the UPPERCASE parameter name:
+
+- `ARG_DATABASE`
+- `ARG_THREAD_ID`
+- `ARG_JOB_ID`
+- `ARG_JOBS_LIST`
+- `ARG_WAIT`
+
+They are also available as positional arguments in the order they appear in your `# Param:` declarations.
+
+## Hiding Features from the LLM Tool Spec
+
+Features other than `wait` are automatically **removed** from the JSON tool specification sent to the LLM. This means:
+
+- The LLM does **not** see `database`, `thread_id`, `job_id`, or `jobs_list` as parameters it needs to supply.
+- Orchard injects these values automatically at runtime.
+- Only `wait` remains visible to the LLM (so the LLM can choose synchronous vs. background execution).
+
+## Complete Example Script
+
+```bash
+#!/bin/bash
+# Description: Search the web and save results to a background job
+# Param: query - Search query [string] [required]
+# Param: wait - Wait for search to finish [boolean] [optional]
+# Param: job_id - job id uuid given by manager [string] [optional]
+# Feature: wait
+# Feature: job_id
+# Feature: database
+
+echo "Starting search for: ${ARG_QUERY}"
+echo "Job ID: ${ARG_JOB_ID}"
+echo "Database: ${ARG_DATABASE}"
+
+if [[ "${ARG_WAIT}" == "true" ]]; then
+    echo "Running synchronously..."
+    # perform search here
+else
+    echo "Running in background, job registered: ${ARG_JOB_ID}"
 fi
 ```
 
-## Key Notes for Tool Makers
-- **LLM Visibility**: For most features, the parameters are "masked" or handled by the `StaticExecFuncFS`. The LLM sees the `Param` definition, but Orchard ensures the correct values are passed to the script execution.
-- **Requirements**: If a feature requires another (e.g., `wait` requires `job_id`), make sure both are listed in the `Feature:` section.
-- **Automatic Injection**: You do not need to write code to fetch `thread_id` or `job_id`; simply declaring the feature handles the mapping from the Orchard context to your script's positional arguments.
+## Feature Requirements
+
+The `wait` feature expects a `job_id` parameter to be present when used for background jobs. This is declared via `featureRequirements` in the runtime, though enforcement is currently a TODO.
+
+## Script File Support
+
+Features work with all supported script extensions:
+- `.bash`
+- `.py`
+- `.lua`
+- `.js` (planned)
+
+Feature declaration syntax is the same across all languages — use the appropriate comment prefix (`#` for bash/python, `--` for lua).
+
+## Summary
+
+1. Add `# Feature: name` lines to your script header.
+2. Use `ARG_NAME` environment variables to access injected values in your script.
+3. Use `# Feature: wait` (with `wait` param) to control sync vs. background execution.
+4. Non-`wait` features are hidden from the LLM and injected automatically by Orchard.
+
 
 *This document was generated by running `make genhelp`*
