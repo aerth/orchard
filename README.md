@@ -10,7 +10,9 @@ No telemetry or advertisements. Bring your own tools.
 
 Uses the lightweight [mllm](https://github.com/aerth/mostly/blob/master/mllm/) package for LLM client, and GORM (SQL) for optional persistence.
 
-This project is new, and implementation details will change. Feedback is welcome, create a [new issue on GitHub](https://github.com/aerth/orchard/issues/new).
+This project is new, and implementation details will change. Feedback is welcome, create a [new issue on GitHub](https://github.com/aerth/orchard/issues/new) if you find a bug or have a feature request.
+
+**NEW:** Generated documentation is available in the [./docs](./docs) directory.
 
 ## Examples
 
@@ -35,8 +37,6 @@ bin/orchard-io <<<"what can i build with this library?" 2> >(jq -c)
 - [orchard-tools](https://github.com/aerth/orchard-tools): a tool scripts repository
 
 ## Library
-
-Orchard is a very small **library** that provides `New() Config`. The config provides ways to customize how the loop runs, where the think/output streams are printed, what tools are available.
 
 Use the `err := cfg.Run(ctx, convo)` which begins loop, calling tools until finished.
 
@@ -120,6 +120,8 @@ ${ORCHARD_TOOLS}/.env
 ### Example Tool Script
 
 This may be named `grep.bash` and will be seen by the LLM as a tool function named `grep` with 3 parameters (1 required). The command's stderr and stdout streams are combined and added to the conversation as a "tool" message.
+
+For other examples, see the [orchard-tools](https://github.com/aerth/orchard-tools) repo, or the [test toolbox](./testdata/testtools) directory.
 
 ```bash
 #!/bin/bash
