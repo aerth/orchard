@@ -13,6 +13,7 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard/pkg/systemprompts"
+	"github.com/aerth/orchard/pkg/toolboxes"
 )
 
 // _ PromptFunc    = odefaults{}.PromptFunc
@@ -211,6 +212,7 @@ func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.Chat
 	runnerCtx = mllm.WithCaller(runnerCtx, caller0.Message)
 	runnerCtx = mllm.WithCallIndex(runnerCtx, index)
 	runnerCtx = mllm.WithCall(runnerCtx, call)
+
 	/* orchard config (convo is already in ctx) */
 	runnerCtx = WithConfig(runnerCtx, cfg)
 	args := call.Function.ArgsToMap()
@@ -230,6 +232,7 @@ func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.Chat
 	}
 	slog.Debug("running tool", "name", call.Function.Name)
 
+	_ = toolboxes.ToolFunction{}
 	// either a native tool or a custom [toolboxes.Tool]
 	out, err = runner.Run(runnerCtx, call.Function.Name, args)
 	if err != nil {

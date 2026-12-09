@@ -255,8 +255,8 @@ var errReplaced = errors.New("replaced by other run")
 func orchard_easy(oid C.int, systemMessage, userMessage *C.constchar, cb func(c, t *C.char, doneok C.int) C.int) C.int {
 	defer func() {
 		if r := recover(); r != nil {
-			debug.PrintStack()
-			println("recovered from panic:", fmt.Sprint(r))
+			slog.Warn(string(debug.Stack()))
+			slog.Warn("recovered from panic:", "r", fmt.Sprint(r))
 			latestError = stackerr.Errorf("%v", r)
 		}
 	}()

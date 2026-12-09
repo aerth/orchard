@@ -46,6 +46,7 @@ func New() Config {
 		Think:        defaults.Think,
 		LimitHistory: defaults.LimitHistory,
 		LimitRounds:  defaults.LimitRounds,
+		PromptType:   defaults.PromptType,
 		Toolbox:      AllTools,
 	}
 	return x

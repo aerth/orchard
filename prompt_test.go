@@ -66,7 +66,7 @@ func TestPrompt(t *testing.T) {
 			Prefix:  " ",
 			Suffix:  " ",
 		}
-		ocfg.PromptType = 1
+		ocfg.PromptType = 2
 		t.Cleanup(func() {
 			ocfg.PromptType = 0
 		})
@@ -82,7 +82,7 @@ func TestPrompt(t *testing.T) {
 			Prefix:  ran1,
 			Suffix:  ran2,
 		}
-		ocfg.PromptType = 1
+		ocfg.PromptType = 2
 		t.Cleanup(func() {
 			ocfg.PromptType = 0
 		})

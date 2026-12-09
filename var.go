@@ -28,12 +28,13 @@ var Slog = mllm.Slog
 // By default, uses `stackerr` package for nice tracing ability
 var Errorf = stackerr.Errorf
 
-// default has ONLY: LimitHistory, LimitRounds, Think
+// default is modified by [Flags], has ONLY: LimitHistory, LimitRounds, Think, PromptType
 // if this changes, update [New]
 var defaults = Config{
 	LimitHistory: 1000,
 	LimitRounds:  -1,
 	Think:        nil,
+	PromptType:   0,
 }
 
 // GetDefaults allows modifying ONLY: LimitHistory, LimitRounds, Think

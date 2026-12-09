@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"text/template"
 	"time"
@@ -25,16 +26,16 @@ var systemprompttemplate = prompts.GetTemplate("system.v1.md")
 func DefaultSystemPrompt(promptType int, st StateConfig, cfgPromptPackage PromptPackage) (string, error) {
 	var wd, homedir, now string
 	switch promptType {
-	case -1:
+	case -1, 2:
 		return "", nil
-	case 0:
+	case 0, 1: // default
 		var err error
 		wd, err = os.Getwd()
 		if err != nil {
 			slog.Error("getwd", "err", err)
 			wd = fmt.Sprintf("Error getting working directory: %v", err) // give this one to llm too
 		}
-		now = time.Now().UTC().Format(time.DateOnly) // more cacheable than with time
+		now = "Current Date: " + time.Now().UTC().Format(time.DateOnly) // more cacheable than with time
 		homedir, err = os.UserHomeDir()
 		if err != nil {
 			slog.Error("getwd", "err", err)
@@ -96,6 +97,14 @@ func (t templateData) ToolsJSON() string {
 		panic(err.Error())
 	}
 	return string(b)
+}
+
+func (t templateData) Depth() int {
+	n, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
+	if n == 0 {
+		return 1
+	}
+	return n
 }
 
 func (t templateData) HasTool(name string) bool {

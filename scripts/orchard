@@ -1,0 +1,3 @@
+#!/bin/bash
+out=$(orchard-io --fd-think 2 6> >(jq -c >/dev/tty) "${@}" | tee -a /dev/tty)
+tee /tmp/latest.output.txt <<<"$out" 1>/dev/null

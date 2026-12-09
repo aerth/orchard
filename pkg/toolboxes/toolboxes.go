@@ -104,9 +104,9 @@ type ToolFunction struct {
 	Features    Features          `json:"features,omitempty"`
 }
 type OrchParamsWrapper struct {
-	Type       string               `json:"type,omitempty"`
-	Required   []string             `json:"required,omitempty"`
-	Properties map[string]OrchParam `json:"properties"`
+	Type       string       `json:"type,omitempty"`
+	Required   []string     `json:"required,omitempty"`
+	Properties OrchParamMap `json:"properties"`
 }
 
 func (o OrchParamsWrapper) ToList() []OrchParam {
@@ -126,7 +126,7 @@ func (t *Toolbox) ToolSpecs() Tools {
 			a = append(a, orchtool)
 			continue
 		} else {
-			println("invalid tool", fmt.Sprintf("%T", v))
+			slog.Warn("invalid tool", "typ", fmt.Sprintf("%T", v))
 		}
 	}
 	return a
@@ -213,6 +213,7 @@ type (
 		Properties  *yoke.Property    `json:"properties,omitempty"` // for inner
 		Required    []string          `json:"required,omitempty"`   // if any
 		IsRequired  bool              `json:"-"`
+		isSynthetic bool              // internal for adding feature args
 	}
 )
 
@@ -325,12 +326,14 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 	}
 	scriptFilepath := filepath.Join(subDirPath, scriptFilename)
 
+	// spec file first, then script
 	specFile, err := tmm.readFile(scriptFilepath + ".spec.json")
-	if err == nil {
-		slog.Info("found spec json for tool", "tool", toolName)
-	}
+	//if err == nil {
+	//	slog.Info("found spec json for tool", "tool", toolName)
+	//	}
 	if errors.Is(err, os.ErrNotExist) { // normal, no spec.json. read the script.
 		if !isSupportedExtension(ext) {
+			// not a tool, ignore
 			return mllm.Tool{}, nil
 		}
 		specFile, err = tmm.readFile(scriptFilepath)
@@ -378,25 +381,22 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 		// doInputEnv feature TODO: remove doInputEnv and make into a feature ?
 		doInputEnv = slices.Contains(envsDetectedInScript, "INPUT_FILE")
 	}
-	//
+
 	// make the exec func for this tool
 	execFn := tmm.makeExecFn(toolName, params, doInputEnv, scriptFilepath, features)
-	var specjs json.RawMessage
+
 	// make the spec for this tool
+	var specjs json.RawMessage
 	{
-		par := OrchParamsWrapper{
-			Required:   requiredParamNames,
-			Properties: params.ToMap().Without(features.NamesForWithout()...),
-			Type:       "object",
-		}
-		spec := ToolFunction{Name: toolName, Description: description, Parameters: par}
+		smalp := OrchParamsWrapper{Required: requiredParamNames, Properties: params.ToMap().Without(features.NamesForWithout()...), Type: "object"}
+		spec := ToolFunction{Name: toolName, Description: description, Parameters: smalp}
 		specjs, _ = json.Marshal(spec)
 	}
 
 	// register tool
 	orchTool := Tool{
-		Spec: specjs,
-		Exec: execFn,
+		Spec: specjs, // for llm, feature params omitted
+		Exec: execFn, // for orchard tool runner, execFn has real spec with features
 	}
 	return orchTool, nil
 }
@@ -524,7 +524,7 @@ func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error),
 var BackgroundToolWrapFunc = wrapBackground
 
 func wrapBackground(execFn ExecFunc) ExecFunc {
-	mllm.Slog().Warn("background not implemented in this program, will wait for completion")
+	mllm.Slog().Warn("background job-runner is not implemented in this build, will wait for tool run to complete") // TODO: remove
 	return execFn
 }
 

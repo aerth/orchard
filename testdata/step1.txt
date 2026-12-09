@@ -1,0 +1,1 @@
+Output a simple greeting as a mermaid.

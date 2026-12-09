@@ -39,6 +39,7 @@ func main() {
 		//orchard.AllTools = append(orchard.AllTools, box...) // append for keeping bash tool
 	}
 
+	// thread *may be* needed for now, can be random
 	wd, err := os.Getwd()
 	if err != nil {
 		mllm.Defaults.Thread = uuid.New()

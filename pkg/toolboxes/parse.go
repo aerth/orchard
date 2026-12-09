@@ -101,6 +101,8 @@ func parsePythonMetadata(filename string, content string) (description string, p
 						isRequired = false
 					} else if strings.Contains(bracketContent, "required") {
 						isRequired = true
+					} else if strings.Contains(bracketContent, "hidden") {
+						paramType = "hidden"
 					} else if strings.Contains(bracketContent, "int") {
 						paramType = "integer"
 					} else if strings.Contains(bracketContent, "bool") {

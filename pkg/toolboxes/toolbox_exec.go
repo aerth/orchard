@@ -10,12 +10,15 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
+	"uuid"
 
 	"github.com/aerth/mostly/godotenv"
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard/pkg/bashtooler"
+	"github.com/aerth/orchard/pkg/bgjobs"
 	"github.com/aerth/orchard/pkg/orchardenv"
 )
 
@@ -24,6 +27,8 @@ var Options = struct {
 }{
 	ToolDirEnv: true,
 }
+
+var toolargenvprefix = "ARG_" // none breaks: 'path'=>PATH 💥
 
 func getEnvironment(pyFilePath string) []string {
 	if _, err := os.Stat(pyFilePath); err != nil {
@@ -71,7 +76,7 @@ type (
 		Name string // eg: tooltest or read_file
 		// readFile   func(string) ([]byte, error)
 		toolmaker
-		params     OrchParams
+		params     OrchParams // slice
 		doInputEnv bool
 		required   []string
 		pyFilePath string
@@ -104,6 +109,7 @@ func (tmm toolmaker) makeExecFn(toolName string, params OrchParams, doInputEnv b
 	return s.ExecV2
 }
 
+// ExecV2 wraps all toolbox funcs. if features require background/wait/job_id we wrap execFn in a bgwrap func.
 func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any, error) {
 	execFn := s.ExecV1
 	features := s.features
@@ -139,20 +145,20 @@ func toMap(args json.RawMessage) (map[string]json.RawMessage, error) {
 
 // ExecV1 for [mllm.Tool.Exec]
 //
-// Called by a ToolRunner
+// Called by a ToolRunner after llm generates a matching tool call.
 func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any, error) {
 	caller1, _ := mllm.CtxCaller(ctx)
 	if len(caller1.ToolCalls) == 0 {
-		debug.PrintStack()
-		return nil, fmt.Errorf("no tool calls found in context (use mllm.WithCaller)")
+		slog.Warn(string(debug.Stack()))
+		return nil, stackerr.Errorf("no tool calls found in context (use mllm.WithCaller)")
 	}
 	callIndex, ok := mllm.CtxCallIndex(ctx)
 	if !ok {
-		return nil, fmt.Errorf("no call index found in context (use mllm.WithCallIndex)")
+		return nil, stackerr.Errorf("no call index found in context (use mllm.WithCallIndex)")
 	}
 	e, ok := mllm.CtxClient(ctx)
 	if !ok {
-		return nil, fmt.Errorf("no client found in context (use mllm.WithClient)")
+		return nil, stackerr.Errorf("no client found in context (use mllm.WithClient)")
 	}
 	t1 := time.Now()
 	defer func() {
@@ -171,7 +177,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 		err := json.Unmarshal(caller1.ToolCalls[callIndex], &caller)
 		if err != nil {
 			slog.Error("check", "raw", caller1.ToolCalls[callIndex])
-			return nil, fmt.Errorf("parse tool call: %w", err)
+			return nil, stackerr.Errorf("parse tool call: %w", err)
 		}
 	}
 
@@ -180,7 +186,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 		for i := range caller1.ToolCalls {
 			slog.Warn("debug:\n" + string(caller1.ToolCalls[i]))
 		}
-		return nil, fmt.Errorf("Tool %q is currently unavailable", s.Name)
+		return nil, stackerr.Errorf("Tool %q is currently unavailable", s.Name)
 	}
 
 	if e.Options != nil && e.Options.Debug > 0 {
@@ -190,7 +196,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	var inputFileContents string
 	if len(s.params) == 0 && len(args) > 4 {
 		slog.Warn("no params for this func but args given", "nargs", len(args))
-		return nil, fmt.Errorf("args given (%q) but none are allowed for this function", args)
+		return nil, stackerr.Errorf("args given (%q) but none are allowed for this function", args)
 	}
 	argsmap := map[string]json.RawMessage{}
 	if err := json.Unmarshal(args, &argsmap); err != nil {
@@ -199,28 +205,41 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	if len(s.features) != 0 {
 		mllm.Slog().Info("running with features", "features", s.features)
 	}
+	var err error
 	for _, v := range s.features {
-		if err := processFeature(ctx, argsmap, v); err != nil {
+		if ctx, err = processFeature(ctx, argsmap, v); err != nil {
 			return nil, err
 		}
 	}
-	for i, param := range s.params {
+	if _, ok := argsmap["job_id"]; !ok { // give a job_id always
+		jobID := uuid.New()
+		ctx = bgjobs.WithJobID(ctx, jobID)
+		argsmap["job_id"] = JSON(jobID.String())
+	}
+	var eenv0 []string
+
+	for i, param := range s.params { // s.params is slice
+		if param.isSynthetic {
+			slog.Debug("skipping synthetic param", "name", param.Name)
+			continue
+		}
 		if param.Name == "" {
-			return nil, fmt.Errorf("param has no name")
+			return nil, stackerr.Errorf("param has no name")
 		}
 		val, ok := argsGet(argsmap, param.Name)
 		if !ok && slices.Contains(param.Required, param.Name) {
-			return nil, fmt.Errorf("required param %q was missing from function call", param.Name)
+			return nil, stackerr.Errorf("required param %q was missing from function call", param.Name)
 		}
+		eenv0 = append(eenv0, fmt.Sprintf("%s%s=%s", toolargenvprefix, strings.ToUpper(param.Name), val))
 		if !ok {
-			// optional arg was not present but is still a ordered positional arg for the script
+			// NOTE: optional arg was not present but is still a ordered positional arg for the script
 			execArgs = append(execArgs, "")
 			continue
 		}
 		if s.doInputEnv && inputFileContents == "" && i == len(s.params)-1 && param.Type[0] == "string" {
 			s, ok := val.(string)
 			if !ok {
-				return nil, fmt.Errorf("val is not a string (is %T)", val)
+				return nil, stackerr.Errorf("val is not a string (is %T)", val)
 			}
 			inputFileContents = s
 			slog.Warn("inserting file", "bytes", len(s))
@@ -231,16 +250,16 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	}
 	var inputfilename string
 	pyFilePath := s.pyFilePath
-	if inputFileContents != "" { // for when inputs are too big
+	if inputFileContents != "" { // for when inputs are too big NOTE: disabled and never happens for now.
 		file, err := os.CreateTemp("", "orchard_input_*")
 		if err != nil {
-			return nil, fmt.Errorf("invalid: %w", err)
+			return nil, stackerr.Errorf("invalid: %w", err)
 		}
 		mllm.Slog().Info("creating input file...", "size", len(inputFileContents), "name", file.Name())
 		_, err = file.WriteString(inputFileContents)
 		_ = file.Close()
 		if err != nil {
-			return nil, fmt.Errorf("invalid: %w", err)
+			return nil, stackerr.Errorf("invalid: %w", err)
 		}
 		inputfilename = file.Name()
 	}
@@ -248,8 +267,9 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	if inputfilename != "" {
 		eenv = append(eenv, "INPUT_FILE="+inputfilename)
 	}
+	eenv = append(eenv, eenv0...) // add feature envs
 	var outputMessage string
-	var err error
+
 	ext := filepath.Ext(pyFilePath)
 	mllm.Slog().Info("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
 	switch ext {
@@ -267,6 +287,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	if err != nil {
 		outputMessage += fmt.Sprintf("Error running tool script %q: %+v", shortish(pyFilePath), err)
 	}
+	outputMessage = strings.TrimPrefix(outputMessage, "/dev/stdin: ") // TODO:
 	return outputMessage, nil
 }
 

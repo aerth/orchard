@@ -3,7 +3,6 @@ package orchardenv
 import (
 	"errors"
 	"log"
-	"log/slog"
 	"os"
 	"path/filepath"
 
@@ -13,6 +12,13 @@ import (
 func LoadEnv(envFile string) {
 	basename := "env"
 	if envFile == "none" { // -e flag
+		return
+	}
+	if _, err := os.Stat(envFile); err == nil {
+		if err := godotenv.Load(envFile); err != nil {
+			log.Fatalf("got env: %+v", err)
+		}
+		//	println("loaded file", filepath.Base(envFile))
 		return
 	}
 	// -e foo => ~/.config/orchard/env.foo
@@ -38,8 +44,9 @@ func LoadEnv(envFile string) {
 			if !errors.Is(err, os.ErrNotExist) {
 				log.Fatalf("dot env: %+v", err)
 			}
-		} else {
-			slog.Debug("loaded env file")
+			//	} else {
+			//		slog.Debug("loaded env file")
+			//		println("loaded file", filepath.Base(envFile))
 		}
 	}
 }

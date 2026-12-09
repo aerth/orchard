@@ -3,12 +3,12 @@ package toolboxes
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"slices"
-	"uuid"
 
 	"github.com/aerth/mostly/mllm"
+	"github.com/aerth/mostly/stackerr"
+
 	"github.com/aerth/orchard/pkg/bgjobs"
 	"github.com/aerth/orchard/pkg/orchardenv"
 )
@@ -67,27 +67,16 @@ func (f Features) Names() []string {
 	return a
 }
 
-func ArgsWithoutFeatures(params OrchParams, features Features, requiredParamNames []string) OrchParamsWrapper {
-	featurenames := features.NamesForWithout()
-	requiredParamNames = slices.DeleteFunc(requiredParamNames, func(v string) bool {
-		return !slices.Contains(featureOptionNames, v)
-	})
-	//par := OrchParamsWrapper{Required: requiredParamNames, Properties: params.ToMap().Without(featurenames...)}
-	return OrchParamsWrapper{
-		Type:     "object",
-		Required: requiredParamNames, Properties: params.ToMap().Without(featurenames...),
-	}
-}
-
-func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v Feature) error {
-	caller1, _ := mllm.CtxCaller(ctx)
+// processFeature during tool run. argsmap is being modified
+func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v Feature) (context.Context, error) {
+	//caller1, _ := mllm.CtxCaller(ctx)
 	e, _ := mllm.CtxClient(ctx)
 	if v.Name == "" {
-		slog.Warn("broken feature no name")
-		return nil
+		slog.Warn("broken feature no name", "feature", v)
+		return ctx, nil
 	}
 	if _, ok := argsmap[v.Name]; ok {
-		return fmt.Errorf("already had arg: %s", v.Name)
+		return ctx, stackerr.Errorf("already had arg: %s", v.Name)
 	}
 	// if this parameter matches the feature name
 	// add the feature as if the llm called with these args
@@ -97,15 +86,16 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v F
 	case "thread_id":
 		argsmap["thread_id"] = JSON(e.ThreadID)
 	case "job_id":
-		jobID := uuid.New()
-		bgjobs.RegisterJob(jobID, caller1) // TODO: add ctx for info?
-		argsmap["job_id"] = JSON(jobID.String())
+		// handled elsewhere
 	case "jobs_list":
 		argsmap["jobs_list"] = JSON(bgjobs.ListJobs())
 	case "wait":
 		_ = featureRequirements // TODO:
 		// no change, will be detected elsewhere
+	default:
+		slog.Warn("unknown feature, should you update orchard?", "feature_name", v.Name)
+		// ignore
 	}
 
-	return nil
+	return ctx, nil
 }
