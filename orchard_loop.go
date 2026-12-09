@@ -129,7 +129,12 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		e.Handlers = append([]mllm.StreamHandler{chatResp.Handler}, cfg.E.Handlers...)
 		err = e.Stream(ctx, convox.ToMessages(), cfg.Think, e.Handlers...)
 		if err != nil && ctx.Err() == nil {
-			return convo, mllm.ChatMessage{}, Errorf("llm: %w", err)
+			// unwrap to avoid logging/printing unnecessary network strings
+			e := errors.Unwrap(errors.Unwrap(errors.Unwrap(errors.Unwrap(errors.Unwrap(err)))))
+			if e != nil {
+				err = e
+			}
+			return convo, mllm.ChatMessage{}, Errorf("llm: %w", err) //			err)
 		}
 		caller = chatResp.Message.ToThreadMessage(cfg.E.From, cfg.E.ThreadID)
 		caller.Message = chatResp.Message
