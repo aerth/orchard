@@ -28,7 +28,7 @@ var Options = struct {
 	ToolDirEnv: true,
 }
 
-var toolargenvprefix = "ARG_" // none breaks: 'path'=>PATH 💥
+var toolargenvprefix = "TOOLARG_" // none breaks: 'path'=>PATH 💥
 
 func getEnvironment(pyFilePath string) []string {
 	if _, err := os.Stat(pyFilePath); err != nil {
@@ -220,6 +220,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 
 	for i, param := range s.params { // s.params is slice
 		if param.isSynthetic {
+			eenv0 = append(eenv0, fmt.Sprintf("%s%s=%s", toolargenvprefix, strings.ToUpper(param.Name), string(argsmap[param.Name]))) // TODO: might have quote
 			slog.Debug("skipping synthetic param", "name", param.Name)
 			continue
 		}

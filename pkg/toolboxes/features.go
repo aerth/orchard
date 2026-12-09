@@ -68,6 +68,8 @@ func (f Features) Names() []string {
 }
 
 // processFeature during tool run. argsmap is being modified
+//
+// see [parsePythonMetadata]
 func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v Feature) (context.Context, error) {
 	//caller1, _ := mllm.CtxCaller(ctx)
 	e, _ := mllm.CtxClient(ctx)
@@ -87,10 +89,15 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v F
 		argsmap["thread_id"] = JSON(e.ThreadID)
 	case "job_id":
 		// handled elsewhere
+	case "bgdir":
+		argsmap["bgdir"] = JSON(bgjobs.BGDir())
 	case "jobs_list":
 		argsmap["jobs_list"] = JSON(bgjobs.ListJobs())
 	case "wait":
 		_ = featureRequirements // TODO:
+		if v.Args != "" {
+			argsmap["wait"] = JSON(v.Args)
+		}
 		// no change, will be detected elsewhere
 	default:
 		slog.Warn("unknown feature, should you update orchard?", "feature_name", v.Name)

@@ -61,6 +61,7 @@ func parsePythonMetadata(filename string, content string) (description string, p
 				Name: arg1,
 				Args: arg2,
 			})
+			// see [processFeature]
 			continue
 		}
 		if after, ok := strings.CutPrefix(line, "Description:"); ok {

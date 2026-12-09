@@ -86,7 +86,13 @@ type RunParams struct {
 	RawOnly        bool // do not add "no content" to empty tool output
 }
 
-var EchoBash = false
+var EchoBash = os.Getenv("PRINT_BASH") != ""
+
+func Debug() {
+	EchoBash = true
+}
+
+var tty *os.File
 
 // RunBashScript runs a script (stdin reader) using and returns stdout as a string
 // caller must prefix args with /dev/stdin if script is stdin
@@ -116,7 +122,14 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 
 	var mw io.Writer = &buf
 	if EchoBash {
-		mw = io.MultiWriter(log.Writer(), &buf)
+		if tty == nil {
+			f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
+			if err != nil {
+				return "", stackerr.Errorf("opening /dev/tty failed: %w", err)
+			}
+			tty = f
+		}
+		mw = io.MultiWriter(tty, &buf)
 	}
 	cmd.Dir = params.WorkingDir
 	cmd.Stderr = mw

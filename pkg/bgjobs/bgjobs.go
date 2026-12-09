@@ -1,3 +1,4 @@
+// Package bgjobs for background jobs
 package bgjobs
 
 import (
@@ -126,7 +127,7 @@ func BgwrapV1(execFn func(ctx context.Context, args json.RawMessage) (any, error
 		}
 		job := NewJob(ctx, jobID, args)
 		RegisterJob(jobID, job)
-		go job.run()
+		go job.run(execFn)
 		return makejobmessage(job.reportArgs), nil
 	}
 }
@@ -155,9 +156,9 @@ func ListJobsFS() []uuid.UUID {
 	return a
 }
 
-func (j JobState) run() {
+func (j JobState) run(execFn func(ctx context.Context, args json.RawMessage) (any, error)) {
 	t1 := time.Now()
-	goingFile := filepath.Join(bgdir, j.JobID.String(), "started.txt")
+	goingFile := j.StartedFile
 	_ = os.MkdirAll(filepath.Dir(goingFile), 0o755)
 	_ = os.WriteFile(goingFile, fmt.Appendf(nil, "%d", time.Now().Unix()), 0o644)
 	defer func() {
@@ -170,17 +171,27 @@ func (j JobState) run() {
 
 		_ = os.Remove(goingFile)
 	}()
+	outputFile := j.Output
+	got, err := execFn(j.Ctx, j.Args)
+	if err != nil {
+		j.Cancel(err)
+		_ = os.WriteFile(outputFile, []byte(fmt.Sprintf("%+v", err)), 0o644)
+		return
+	}
+	_ = os.WriteFile(outputFile, []byte(fmt.Sprintf("%+v", got)), 0o644)
+	j.Cancel(ErrFinishedOK)
 }
 
 type reportArgs struct {
-	JobID   string
-	Depth   int
-	DB      string
-	Output  string
-	WorkLog string
+	JobID       string
+	Depth       int
+	DB          string
+	Output      string
+	WorkLog     string
+	StartedFile string // exists while running, deleted when finished // TODO:  .lock ?
 }
 
-var bgdir = "/tmp/orchard/bg"
+var bgdir = "tmp/orchard/bg"
 
 func SetBgDir(s string) error {
 	if err := os.MkdirAll(s, 0o755); err != nil {
@@ -203,11 +214,12 @@ func NewJob(ctx context.Context, jobID uuid.UUID, args json.RawMessage) JobState
 	ctx, cancel := context.WithCancelCause(ctx)
 	job := JobState{Ctx: ctx, Cancel: cancel, Args: args, JobID: jobID}
 	rep := reportArgs{
-		JobID:   jobID.String(),
-		Depth:   depth,
-		WorkLog: filepath.Join(bgdir, jobID.String(), "work.log"),
-		DB:      filepath.Join(bgdir, jobID.String(), "history.db"),
-		Output:  filepath.Join(bgdir, jobID.String(), "output.txt"),
+		JobID:       jobID.String(),
+		Depth:       depth,
+		WorkLog:     filepath.Join(bgdir, jobID.String(), "work.log"),
+		StartedFile: filepath.Join(bgdir, jobID.String(), "started.txt"),
+		DB:          filepath.Join(bgdir, jobID.String(), "history.db"),
+		Output:      filepath.Join(bgdir, jobID.String(), "output.txt"),
 	}
 	job.reportArgs = rep
 	return job

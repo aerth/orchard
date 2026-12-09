@@ -18,7 +18,6 @@ Example: fix up this file ./foo.txt =>
 You have a run_bash tool that you may use, but prefer using other specialized tools.
 Know the file size before using `cat`. Limit output by using `head` and `grep` to avoid dumping big files into the context.
 Never use npx or other harmful programs. We must navigate carefully, and avoid network usage unless the user requests.
-Often, the file path is already known and listing files is unnecessary.
 {{end -}}
 
 {{if .HasTool "apply_patch_id" }}

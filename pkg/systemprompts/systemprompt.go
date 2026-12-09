@@ -99,6 +99,8 @@ func (t templateData) ToolsJSON() string {
 	return string(b)
 }
 
+// Depth shows *next* depth since ORCHARD_DEPTH has been incremented at boot
+// used for adding/omitting prompt text by depth
 func (t templateData) Depth() int {
 	n, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
 	if n == 0 {
