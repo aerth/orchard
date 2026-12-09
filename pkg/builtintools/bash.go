@@ -45,8 +45,12 @@ func BashTool() mllm.Tool {
 			if !ok {
 				return nil, fmt.Errorf("missing cmdline string")
 			}
-			if strings.Contains(cmdline, "rm ") { // ...
-				return nil, fmt.Errorf("invalid cmdline")
+
+			if strings.HasPrefix(cmdline, "rm ") ||
+				strings.Contains(cmdline, ";rm ") ||
+				strings.Contains(cmdline, "; rm ") ||
+				strings.Contains(cmdline, "rm -rf") {
+				return nil, fmt.Errorf("invalid cmdline (do not remove files)")
 			}
 			out, err := runbash(ctx, cmdline)
 			if err != nil {
