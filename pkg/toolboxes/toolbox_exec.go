@@ -211,12 +211,16 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 			return nil, err
 		}
 	}
+	var eenv0 []string
 	if _, ok := argsmap["job_id"]; !ok { // give a job_id always
-		jobID := uuid.New()
+		jobID, ok := bgjobs.CtxJobID(ctx)
+		if !ok {
+			jobID = uuid.New()
+		}
 		ctx = bgjobs.WithJobID(ctx, jobID)
 		argsmap["job_id"] = JSON(jobID.String())
+		eenv0 = append(eenv0, fmt.Sprintf("%sJOB_ID=%s", toolargenvprefix, jobID.String()))
 	}
-	var eenv0 []string
 
 	for i, param := range s.params { // s.params is slice
 		if param.isSynthetic {
