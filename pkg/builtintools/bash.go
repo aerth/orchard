@@ -50,7 +50,7 @@ func BashTool() mllm.Tool {
 				strings.Contains(cmdline, ";rm ") ||
 				strings.Contains(cmdline, "; rm ") ||
 				strings.Contains(cmdline, "rm -rf") {
-				return nil, fmt.Errorf("invalid cmdline (do not remove files)")
+				return nil, fmt.Errorf("invalid cmdline (do not remove files. instead, move to a 'trash' directory)")
 			}
 			out, err := runbash(ctx, cmdline)
 			if err != nil {
