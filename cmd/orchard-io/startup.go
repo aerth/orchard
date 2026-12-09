@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard"
+	"github.com/aerth/orchard/pkg/bashtooler"
 	"github.com/aerth/orchard/pkg/bgjobs"
 	"github.com/aerth/orchard/pkg/compactor"
 	"github.com/aerth/orchard/pkg/orchardenv"
@@ -24,26 +26,41 @@ import (
 	"github.com/aerth/orchard/pkg/toolboxes"
 )
 
-func main() {
-	currentdepth, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
-	currentdepth = max(currentdepth, 1)
-	customSystemPrompt := ""
-	instanceID := fmt.Sprintf("%d:%s", currentdepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
+var version string = "v0.0.0-unknown"
 
-	// dedicated json log stream 6
-	logwriter = os.Stderr
-	if w, ok := getWriter("6"); ok == nil {
-		println("going 6")
-		logwriter = w
-	} else {
-		println("going 2")
-	}
+func init() {
+	log.SetFlags(0)
+	mllm.Defaults.TruncateLogToolOutChars = 500
+	mllm.Defaults.From = "Orchard"
+	toolboxes.BackgroundToolWrapFunc = bgjobs.BgwrapV1
+	sloglvl.Set(slog.LevelInfo)
+}
 
+var writerConfig = mllm.W1{
+	Writer:      os.Stdout,
+	UsageWriter: defaultStderr,
+	ThinkWriter: defaultStderr,
+	ToolWriter:  defaultStderr,
+	ThinkPost:   mllm.Defaults.ThinkPost,
+	ThinkPre:    mllm.Defaults.ThinkPre,
+}
+
+func initSlog(w io.Writer, instanceID string) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(logwriter, &slog.HandlerOptions{
 		AddSource: false,
 		Level:     &sloglvl,
 	})).With("instance", instanceID))
+}
 
+func main() {
+	currentdepth, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
+	currentdepth = max(currentdepth, 1)
+	_ = os.Setenv("ORCHARD_DEPTH", strconv.Itoa(currentdepth+1))
+	instanceID := fmt.Sprintf("%d:%s", currentdepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
+	logwriter = defaultStderr
+
+	// add instance to slog
+	// add instance to tool call writer
 	{
 		mllm.Defaults.ToolCallFormatter = func(w io.Writer, rawMessage json.RawMessage) (err error) {
 			err = json.NewEncoder(w).Encode(map[string]any{"mllm_tool_call": rawMessage, "instance": instanceID})
@@ -54,54 +71,62 @@ func main() {
 			return nil
 		}
 	}
-	outputOnly := false
-	flag.BoolVar(&outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
-	flag.BoolVar(&runmode.PrintBGDir, "print-bgdir", false, "print the background job directory and exit")
-	flag.BoolVar(&runmode.PrintModel, "print-model", false, "print the model name and exit")
-	flag.BoolVar(&runmode.PrintJobs, "print-jobs", false, "print the current jobs and exit")
-	flag.Func("bgdir", "directory for background jobs", bgjobs.SetBgDir)
-	flag.StringVar(&runmode.WaitForBG, "wait-for-job", "", "wait for background jobs to finish, use 'all' or a uuid")
-	mllm.Defaults.TruncateLogToolOutChars = 500
-	toolboxes.BackgroundToolWrapFunc = bgjobs.BgwrapV1
-	if os.Getenv("ORCHARD_DEPTH") == "5" {
+
+	if currentdepth >= 5 {
 		fmt.Println("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
 		os.Exit(1)
 	}
-	sloglvl.Set(slog.LevelInfo)
-	suffix := ""
-	dbflag := false
-	genOnly := false
-	var thinkWriter io.Writer // os.Stderr // text stream. will break '2> >(jq)' unless --think-fd 3
-	var toolWriter io.Writer  //= os.Stderr  // json
-	var usageWriter io.Writer //= os.Stderr
-	var envfile string = os.Getenv("ORCHARD_ENV")
-	mllm.Defaults.From = "Orchard"
 	//
 	if err := orchardyml.Load(); err != nil {
 		println(err.Error())
 		os.Exit(1)
 	}
-	mllm.Flags()
+	customSystemPrompt := ""
+	outputOnly := false
+	suffix := ""
+	dbflag := false
+	genOnly := false
+	envfile := os.Getenv("ORCHARD_ENV")
 	var checkConfigOnly bool
 	var allowedToolNames []string
+	sleepDur := time.Second * 2
+
+	mllm.Flags()
+	compactor.Flags()
+	orchard.Flags(&sloglvl)
+
+	flag.BoolVar(&outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
+	flag.BoolVar(&runmode.PrintBGDir, "print-bgdir", false, "print the background job directory and exit")
+	flag.BoolVar(&runmode.PrintModel, "print-model", false, "print the model name and exit")
+	flag.BoolVar(&runmode.PrintJobs, "print-jobs", false, "print the current jobs and exit")
+	flag.BoolVar(&runmode.PrintPrompt, "print-system", runmode.PrintPrompt, "print the request and exit before performing it")
+	flag.Func("print-job-output", "print the output of a finished job", bs2(runmode.PrintJobOutput.UnmarshalText))
+	flag.Func("bgdir", "directory for background jobs, default: "+bgjobs.BGDir(), bgjobs.SetBgDir)
+	flag.StringVar(&runmode.WaitForBG, "wait-for-job", "", "wait for background jobs to finish, use 'all' or a uuid")
+	flag.StringVar(&envfile, "e", envfile, "use a different environment file instead of ~/.config/orchard/env")
+	flag.StringVar(&writerConfig.ThinkPre, "think-pre", writerConfig.ThinkPre, "prefix for think output")
+	flag.StringVar(&writerConfig.ThinkPost, "think-post", writerConfig.ThinkPost, "postfix for think output")
+	//flag.StringVar(&customSystemPrompt, "system-prompt", customSystemPrompt, "same as '--system' flag")
+	flag.StringVar(&customSystemPrompt, "system", customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
 	flag.BoolVar(&checkConfigOnly, "check-config", checkConfigOnly, "check config/env and exit without action")
 	flag.BoolFunc("dumb", "enable dumb mode, no tools, no loop", func(s string) error {
 		orchard.AllTools = nil
-		os.Setenv("ORCHARD_TOOLS", "")
+		_ = os.Setenv("ORCHARD_TOOLS", "")
 		allowedToolNames = []string{"none"}
 		orchard.GetDefaults().LimitRounds = 1
+		_ = os.Setenv("NO_COLOR", "1")
 		return nil
 	})
 	flag.IntVar(&orchard.GetDefaults().PromptType, "mode", orchard.GetDefaults().PromptType, "if --mode 2 is used, default system prompt is not used.")
-	compactor.Flags()
-	orchard.Flags(&sloglvl)
 	//
-	sleepDur := time.Second * 2
 	flag.DurationVar(&sleepDur, "toolslow", sleepDur, "sleep duration after tool response is created. set 0 to make quick. or 1s 2s 3s etc")
 	flag.StringVar(&userPrompt, "prompt", userPrompt, "prompt to use instead of reading stdin, may be a filepath if begins with / or ./ to read file")
-	var nollm bool
-	flag.BoolVar(&nollm, "print-system", nollm, "print the request and exit before performing it")
-	flag.BoolVar(&genOnly, "generate", genOnly, "generate completion, no tool")
+	flag.BoolVar(&genOnly, "generate", genOnly, "generate text completion from stdin, no tools, no loop, no think")
+	flag.BoolVar(&dbflag, "db", dbflag, "this program explicity requires this (boolean) '-db' flag before using $ORCHARD_DB sqlite database if env is set")
+	flag.BoolVar(&mllm.Defaults.ThinkNewline, "think-newline", mllm.Defaults.ThinkNewline, "add newline after think. since this is auto with think-fd flag, use --think-newline=false *after* that flag in the command line to disable")
+
+	// flag funcs
+
 	addToolWhitelist := func(toolName string) error {
 		if slices.Contains(allowedToolNames, toolName) {
 			return nil
@@ -111,15 +136,13 @@ func main() {
 		return nil
 	}
 	flag.Func("tool", "whitelist add one or comma/space-separated list of tools to be allowed. may be used multiple times.", addToolWhitelist)
-	flag.BoolVar(&dbflag, "db", dbflag, "this program explicity requires this (boolean) '-db' flag before using $ORCHARD_DB sqlite database if env is set")
 	flag.BoolFunc("no-bash", "remove bash tool, only use toolboxes, alternatively select whitelist with -tool foo -tool bar -tool foo,bar", func(s string) error {
 		orchard.AllTools = nil
 		return nil
 	})
-	flag.BoolVar(&mllm.Defaults.ThinkNewline, "think-newline", mllm.Defaults.ThinkNewline, "add newline after think. since this is auto with think-fd flag, use --think-newline=false *after* that flag in the command line to disable")
 
 	// allow user to set all 4 streams easily with --fd-streams 3,4,5
-	flag.Func("fd-streams", "set fd for think,toolcall,usage", func(s string) error {
+	flag.Func("fd-streams", "set fd for think,toolcall,usage,slog streams. 0=discard. try: 3,2,2,2", func(s string) error {
 		if s == "3,4,5" {
 			slog.Warn("You may omit the fd-streams flag because 3,4,5 is default fd-streams")
 		}
@@ -132,34 +155,42 @@ func main() {
 			var err error
 			switch i {
 			case 0: // think
-				thinkWriter, err = getWriter(n)
+				writerConfig.ThinkWriter, err = getWriter(n)
 				if err != nil {
-					thinkWriter = os.Stderr
+					return err
 				}
 			case 1: // tool
-				toolWriter, err = getWriter(n)
+				writerConfig.ToolWriter, err = getWriter(n)
 				if err != nil {
-					toolWriter = os.Stderr
+					return err
 				}
 			case 2: // usage
-				usageWriter, err = getWriter(n)
+				writerConfig.UsageWriter, err = getWriter(n)
 				if err != nil {
-					usageWriter = os.Stderr
+					return err
 				}
+			case 3: // slog
+				logwriter, err = getWriter(n)
+				if err != nil {
+					return err
+				}
+
 			default:
-				return Errorf("too many fd-streams")
+				return Errorf("too many fd-streams, use (think,toolcall,usage)")
 			}
 		}
 		return nil
 	})
 
-	flag.StringVar(&envfile, "e", envfile, "use a different environment file instead of ~/.config/orchard/env")
 	flag.Func("fd-tool", "useful with --no-run, to print json object for tool calls and outputs. for 4: ( 4>&2 2> >(jq -C . 1>&2))", func(s string) error {
 		w, err := getWriter(s)
 		if err != nil {
 			return err
 		}
-		toolWriter = w
+		if w == nil {
+			return fmt.Errorf("could not get writer")
+		}
+		writerConfig.ToolWriter = w
 		return nil
 	})
 	flag.Func("fd-think", "for separating think and content streams example for 3: ( 3>&2 2> >(jq -Cc . 1>&2))", func(s string) error {
@@ -170,7 +201,7 @@ func main() {
 		if w == nil {
 			return fmt.Errorf("could not get writer")
 		}
-		thinkWriter = w
+		writerConfig.ThinkWriter = w
 		return nil
 	})
 	flag.Func("fd-usage", "for separating usage stats stream example for 5: ( 5>&2 2> >(jq -C . 1>&2))", func(s string) error {
@@ -178,12 +209,12 @@ func main() {
 		if err != nil {
 			return err
 		}
-		usageWriter = w
+		if w == nil {
+			return fmt.Errorf("could not get writer")
+		}
+		writerConfig.UsageWriter = w
 		return nil
 	})
-	flag.StringVar(&mllm.Defaults.ThinkPre, "think-pre", mllm.Defaults.ThinkPre, "prefix for think output")
-	flag.StringVar(&mllm.Defaults.ThinkPost, "think-post", mllm.Defaults.ThinkPost, "postfix for think output")
-
 	flag.BoolFunc("think-plain", "same as --think-pre \"\" --think-post \"\"", func(s string) error {
 		mllm.Defaults.ThinkPre = ""
 		mllm.Defaults.ThinkPost = ""
@@ -193,15 +224,22 @@ func main() {
 		orchard.AllTools = nil
 		return nil
 	})
-	//flag.StringVar(&customSystemPrompt, "system-prompt", customSystemPrompt, "same as '--system' flag")
-	flag.StringVar(&customSystemPrompt, "system", customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
-
 	// TODO: better control for output
+	flag.BoolFunc("v", "same as --log-level debug", func(v string) error {
+		sloglvl.Set(slog.LevelDebug)
+		bashtooler.Debug()
+		return nil
+	})
+	flag.BoolFunc("q", "same as --log-level warn", func(v string) error {
+		sloglvl.Set(slog.LevelWarn)
+		return nil
+	})
+
 	flag.BoolFunc("qqq", "disable slog, hide thinking/toolcalls/toolouts, only printing content to stdout", func(s string) error {
 		mllm.Defaults.HideThink = true
 		mllm.Defaults.HideToolCalls = true
 		sloglvl.Set(slog.LevelWarn)
-		def := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
+		def := slog.New(slog.NewJSONHandler(logwriter, &slog.HandlerOptions{
 			Level:     slog.LevelWarn,
 			AddSource: true,
 		}))
@@ -218,66 +256,78 @@ func main() {
 		return nil
 	})
 	flag.Parse()
+	if logwriter == nil {
+		if w, err := getWriter("6"); err == nil {
+			logwriter = w
+			// dedicated slog writer stream 6
+			if err := json.NewEncoder(w).Encode(map[string]any{"orchard": version, "instance": instanceID}); err != nil {
+				log.Fatal(err)
+			}
+		}
+	}
+	initSlog(logwriter, instanceID)
 	if flag.NArg() != 0 {
 		flag.Usage()
 		println("\n\n\nFatal: no command-line arguments are allowed. To prompt, use '--prompt [prompt]' or pipe/redirect stdin.")
 		println("Example:\n\torchard-io <<<\"In one line, summarize this repo.\"")
 		os.Exit(1)
 	}
-	orchard.Slog = mllm.Slog // get -q -v flags
+
+	// POST FLAG
+
 	if outputOnly {
-		thinkWriter = io.Discard
-		toolWriter = io.Discard
-		usageWriter = io.Discard
-	} else {
-		thinkWriter, toolWriter, usageWriter = initializeWriters(thinkWriter, toolWriter, usageWriter)
+		writerConfig.ThinkWriter = io.Discard
+		writerConfig.ToolWriter = io.Discard
+		writerConfig.UsageWriter = io.Discard
+	}
+	if err := initializeWriterConfig(&writerConfig); err != nil {
+		log.Fatalf("%+v", err)
 	}
 
-	if mllm.Defaults.ThinkPre != "" && os.Getenv("TERM") != "" && os.Getenv("NO_COLOR") == "" {
-		mllm.Defaults.ThinkPre = colors.Dim + mllm.Defaults.ThinkPre
-		mllm.Defaults.ThinkPost += colors.Reset
+	writerConfig.ThinkPre = strings.ReplaceAll(writerConfig.ThinkPre, "\\n", "\n")
+	writerConfig.ThinkPost = strings.ReplaceAll(writerConfig.ThinkPost, "\\n", "\n")
+	// colorize think
+	if os.Getenv("TERM") != "" && os.Getenv("NO_COLOR") == "" && os.Getenv("ORCHARD_NO_COLOR") == "" {
+		writerConfig.ThinkPre = colors.Dim + writerConfig.ThinkPre
+		writerConfig.ThinkPost += colors.Reset
 		mllm.Defaults.ThinkNewline = false
+	}
+	if err := testWriters(writerConfig); err != nil {
+		log.Fatalf("%+v", err)
 	}
 
 	// load the environment file
 	orchardenv.LoadEnv(envfile)
 
-	client := orchard.New()
-	if client.UserName == "" {
-		client.UserName = "Bob"
+	// make config
+	ocfg := orchard.New()
+	if ocfg.UserName == "" {
+		ocfg.UserName = "Bob"
 	}
-	client.E.StreamWriter = mllm.W1{
-		Writer:      os.Stdout,
-		UsageWriter: usageWriter,
-		ThinkWriter: thinkWriter,
-		ToolWriter:  toolWriter,
-		ThinkPost:   mllm.Defaults.ThinkPost,
-		ThinkPre:    mllm.Defaults.ThinkPre,
-	}
-	client.E.Handlers = append(client.E.Handlers, client.E.StreamWriter.New())
-	client.Toolbox = orchard.AllTools
+	ocfg.E.StreamWriter = writerConfig
+	ocfg.E.Handlers = append(ocfg.E.Handlers, ocfg.E.StreamWriter.New())
+	ocfg.Toolbox = orchard.AllTools
 	if customSystemPrompt != "" {
-		if client.PromptType == 0 {
-			client.PromptType = 2
+		if ocfg.PromptType == 0 {
+			ocfg.PromptType = 2
 		}
-		client.PromptSuffix = customSystemPrompt
+		ocfg.PromptSuffix = customSystemPrompt
 	}
 
 	// prompt type
-	if client.PromptType != 0 {
-		if client.Persona == "" { // HACK: blank canvas for: {"messages":[{"role":"system","content":"\nYou are a pirate"},{"role":"user","content":"hi\n"}]}
-			client.Persona = " "
+	if ocfg.PromptType != 0 {
+		if ocfg.Persona == "" { // HACK: blank canvas for: {"messages":[{"role":"system","content":"You are a pirate"},{"role":"user","content":"hi\n"}]}
+			ocfg.Persona = " "
 		}
-		if client.Prefix == "" {
-			client.Prefix = " "
+		if ocfg.Prefix == "" {
+			ocfg.Prefix = " "
 		}
 	}
-
 	if suffix != "" {
-		client.Suffix = suffix + "\n" + client.Suffix
+		ocfg.Suffix = suffix + "\n" + ocfg.Suffix
 	}
-	otools2 := os.Getenv("ORCHARD_TOOLS")
-	if otools := otools2; otools != "" {
+	noTools := slices.Contains(allowedToolNames, "none")
+	if otools := os.Getenv("ORCHARD_TOOLS"); otools != "" && !noTools {
 		if strings.HasPrefix(otools, "~/") {
 			otools = strings.Replace(otools, "~/", os.ExpandEnv("$HOME")+"/", 1) // TODO: more tilde + expand env elsewhere
 		}
@@ -290,25 +340,55 @@ func main() {
 			slog.Error("toolbox load", "err", fmt.Sprintf("%+v", err)) // TODO: slog stackerr auto slog trace is broken?
 			os.Exit(1)
 		}
-		client.Toolbox = box.AllTools()
-		client.Toolbox = append(client.Toolbox, orchard.AllTools...) // always bash tool here
-		//	for _, v := range client.Toolbox {
-		//		println("TOOL AVAILABLE:", v.GetName())
-		//	}
+		ocfg.Toolbox = box.AllTools()
+		ocfg.Toolbox = append(ocfg.Toolbox, orchard.AllTools...) // always bash tool here
 	}
-	if len(allowedToolNames) != 0 {
-		client.Toolbox = slices.DeleteFunc(client.Toolbox, func(v mllm.Tool) bool {
+	if !noTools && len(allowedToolNames) != 0 {
+		ocfg.Toolbox = slices.DeleteFunc(ocfg.Toolbox, func(v mllm.Tool) bool {
 			return !slices.Contains(allowedToolNames, v.GetName())
 		})
 	}
-	if slices.Contains(allowedToolNames, "none") {
-		client.Toolbox = nil
+	if noTools {
+		ocfg.Toolbox = nil
 		orchard.AllTools = nil
-		client.E.Tools = nil
+		ocfg.E.Tools = nil
 	}
-	slog.Debug("all tools found", "tools", client.Toolbox.Names())
-	if err := main2(client, dbflag, sleepDur, checkConfigOnly, genOnly); err != nil {
-		fmt.Println("Error:", err)
-		log.Fatalf("fatal: %+v", err)
+	if err := main2(ocfg, dbflag, sleepDur, checkConfigOnly, genOnly); err != nil {
+		if !errors.Is(err, bgjobs.ErrFinishedOK) {
+			fmt.Println("Error:", err)
+			log.Fatalf("fatal: %+v", err)
+		}
 	}
+}
+
+func bs2(fn func(b []byte) error) func(string) error {
+	return func(s string) error {
+		return fn([]byte(s))
+	}
+}
+
+func initializeWriterConfig(w *mllm.W1) error {
+	w.ThinkWriter, w.ToolWriter, w.UsageWriter = initializeWriters(
+		w.ThinkWriter, w.ToolWriter, w.UsageWriter)
+	return nil
+}
+
+func testWriters(w mllm.W1) error {
+	_, err := w.Writer.Write([]byte{})
+	if err != nil {
+		return Errorf("output writer: %w", err)
+	}
+	_, err = w.ThinkWriter.Write([]byte{})
+	if err != nil {
+		return Errorf("think writer: %w", err)
+	}
+	_, err = w.ToolWriter.Write([]byte{})
+	if err != nil {
+		return Errorf("tool writer: %w", err)
+	}
+	_, err = w.UsageWriter.Write([]byte{})
+	if err != nil {
+		return Errorf("usage writer: %w", err)
+	}
+	return nil
 }

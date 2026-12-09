@@ -32,10 +32,12 @@ var (
 )
 
 var runmode = struct {
-	WaitForBG  string
-	PrintBGDir bool
-	PrintModel bool
-	PrintJobs  bool
+	WaitForBG      string
+	PrintBGDir     bool
+	PrintModel     bool
+	PrintJobs      bool
+	PrintPrompt    bool
+	PrintJobOutput uuid.UUID
 }{}
 
 var logwriter io.Writer
@@ -53,35 +55,58 @@ var logwriter io.Writer
 *
  */
 
+var defaultStderr io.Writer = os.Stderr
+
+var normalIO = os.Getenv("NORMAL_IO") != ""
+
 func initializeWriters(thinkWriter, toolWriter, usageWriter io.Writer) (io.Writer, io.Writer, io.Writer) {
-	var ok bool
-	if thinkWriter == nil && !mllm.Defaults.HideThink {
-		if thinkWriter, ok = fds.Get(3); !ok {
-			thinkWriter = os.Stderr
+	if !normalIO {
+		if thinkWriter == nil {
+			if w, ok := fds.Get(3); ok && fds.Writable(3) {
+				thinkWriter = w
+			}
+		}
+		if toolWriter == nil {
+			if w, ok := fds.Get(4); ok && fds.Writable(4) {
+				toolWriter = w
+			}
+		}
+		if usageWriter == nil {
+			if w, ok := fds.Get(5); ok && fds.Writable(5) {
+				usageWriter = w
+			}
 		}
 	}
-	if toolWriter == nil && !mllm.Defaults.HideToolCalls {
-		if toolWriter, ok = fds.Get(4); !ok {
-			toolWriter = os.Stderr
-		}
+	if thinkWriter == nil {
+		thinkWriter = defaultStderr
 	}
-	if usageWriter == nil && !mllm.Defaults.HideUsageStats {
-		if usageWriter, ok = fds.Get(5); !ok {
-			usageWriter = os.Stderr
-		}
+	if toolWriter == nil {
+		toolWriter = defaultStderr
+	}
+	if usageWriter == nil {
+		usageWriter = defaultStderr
 	}
 	return thinkWriter, toolWriter, usageWriter
 }
 
 func getWriter(s string) (io.Writer, error) {
-	var w io.Writer
+	switch s {
+	case "0":
+		return io.Discard, nil
+	case "/dev/tty", "tty", "t":
+		f, err := os.OpenFile("/dev/tty", os.O_WRONLY, 0o600)
+		if err != nil {
+			return defaultStderr, err
+		}
+		return f, nil
+	}
 	n, err := strconv.Atoi(s)
 	if err != nil {
-		return nil, err
+		return defaultStderr, err
 	}
+	var w io.Writer
 	switch n {
 	case 0:
-		w = io.Discard
 	case 1:
 		w = os.Stdout
 	case 2:
@@ -90,8 +115,12 @@ func getWriter(s string) (io.Writer, error) {
 		var ok bool
 		w, ok = fds.Get(uintptr(n))
 		if !ok {
-			return nil, fmt.Errorf("fd %d not found", n)
+			return defaultStderr, fmt.Errorf("fd %d not found", n)
 		}
+
+	}
+	if w == nil {
+		return defaultStderr, nil
 	}
 	return w, nil
 }
@@ -130,10 +159,11 @@ var colors = struct {
 	YellowBold:  "\033[33;1m",*/
 }
 
+// see [main]
 func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConfigOnly, generateFlag bool) error {
 	checkEmpty := os.Getenv("NO_CHECK_EMPTY") == ""
-	mllm.Defaults.KeepAlive = -1
-	if !isLocal(client.E.Host.Host) {
+	//mllm.Defaults.KeepAlive = -1
+	if !isLocal(client.E.Host.Host) && mllm.Defaults.KeepAlive == -1 {
 		mllm.Defaults.KeepAlive = 0
 	}
 	wd, _ := os.Getwd()
@@ -143,7 +173,10 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	if os.Getenv("NO_USAGE") == "" {
 		mllm.DefaultOptions.StreamOptions = map[string]any{"include_usage": true}
 	}
+	client.E.ThreadID = mllm.Defaults.Thread
 	client.PreTextHookEditP1 = compactor.V1
+
+	// for orchard-io to print tool output
 	client.NonTextHook = func(m mllm.Message) error {
 		if n := mllm.Defaults.TruncateLogToolOutChars; n != 0 {
 			s := m.Content
@@ -195,10 +228,32 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		fmt.Println(bgjobs.BGDir())
 		return nil
 
+	case runmode.PrintJobOutput != uuid.Nil():
+		jobID := runmode.PrintJobOutput
+		bgdir := filepath.Join(bgjobs.BGDir(), jobID.String())
+		startedFile := filepath.Join(bgdir, "started.txt")
+		if _, err := os.Stat(startedFile); err == nil {
+			fmt.Println("job is still running, try tail log file if it exists in:", bgdir)
+			return nil
+		}
+		output, err := os.ReadFile(filepath.Join(bgdir, "output.txt"))
+		if err != nil {
+			fmt.Println("Error: job is no longer running, but no output was found.")
+			fmt.Println("try tail log file if it exists in:", bgdir)
+		}
+		fmt.Println(string(output))
+		return nil
 	case runmode.PrintJobs:
 		_ = json.NewEncoder(os.Stdout).Encode(bgjobs.ListJobsFS())
 		return nil
+	case runmode.PrintPrompt:
+		client.PreTextHookEditP2 = func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error) {
+			fmt.Println(convo[0].Content)
+			return nil, bgjobs.ErrFinishedOK
+		}
+	// proceed
 	case runmode.WaitForBG != "":
+		// list jobs that other orchard instance has
 		if runmode.WaitForBG == "all" {
 			return fmt.Errorf("wait for all jobs is not implemented yet")
 		}
@@ -208,6 +263,7 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		}
 		bgdir := bgjobs.BGDir()
 		startedFile := filepath.Join(bgdir, jobID.String(), "started.txt")
+		t1 := time.Now()
 		for i := 0; ; i++ {
 			if _, err := os.Stat(startedFile); err != nil {
 				if !errors.Is(err, os.ErrNotExist) {
@@ -216,6 +272,10 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 				break
 			}
 			time.Sleep(time.Second * 2)
+			if i%10 == 0 {
+				slog.Info("still waiting for job to start", "job", jobID.String(), "since", time.Since(t1).String())
+			}
+
 		}
 		return nil
 	}
@@ -226,7 +286,7 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		}
 	}
 	if checkEmpty && strings.TrimSpace(convo.Top().Content) == "" {
-		return Errorf("empty message input")
+		return Errorf("Input prompt is empty, did you forget to supply a prompt?")
 	}
 
 	if generateFlag {
