@@ -74,8 +74,8 @@ type StateConfig struct {
 }
 type PromptPackage struct {
 	Persona string // You are Orchard, ...
-	Prefix  string
-	Suffix  string
+	Prefix  string // used in template
+	Suffix  string // used in template
 
 	// AFTER template:
 	Preamble string // after persona. Your task is to.. or non-persona You are an expert...

@@ -62,9 +62,11 @@ func TestPrompt(t *testing.T) {
 	})
 	t.Run("superblank trimspace", func(t *testing.T) {
 		ocfg := orchard.Config{
-			Persona: " ",
-			Prefix:  " ",
-			Suffix:  " ",
+			Persona:      "",
+			Prefix:       "",
+			Suffix:       "",
+			PromptPrefix: "",
+			PromptSuffix: "",
 		}
 		ocfg.PromptType = 2
 		t.Cleanup(func() {
@@ -82,11 +84,14 @@ func TestPrompt(t *testing.T) {
 			Prefix:  ran1,
 			Suffix:  ran2,
 		}
-		ocfg.PromptType = 2
+		ocfg.PromptType = 3 // template but no time or wd
+		got := getSystemPrompt(t, ocfg)
 		t.Cleanup(func() {
+			if t.Failed() {
+				println(got)
+			}
 			ocfg.PromptType = 0
 		})
-		got := getSystemPrompt(t, ocfg)
 		if !strings.HasPrefix(got, ran0) {
 			t.Fatal("oops1")
 		}
