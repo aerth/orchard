@@ -68,7 +68,10 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		sprompt = cfg.PromptPrefix + "\n" + sprompt
 	}
 	if cfg.PromptSuffix != "" {
-		sprompt = sprompt + "\n" + cfg.PromptSuffix
+		if sprompt != "" {
+			sprompt += "\n"
+		}
+		sprompt += cfg.PromptSuffix
 	}
 	if err != nil {
 		return convo, mllm.ChatMessage{}, Errorf("SystemPrompt: %w", err)
