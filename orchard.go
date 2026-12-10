@@ -5,7 +5,9 @@ import (
 	"context"
 	_ "embed"
 	"fmt"
+	"log/slog"
 	"os"
+	"runtime/debug"
 	"slices"
 	"testing"
 	"time"
@@ -171,6 +173,7 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		cfg.E.Handlers = append(cfg.E.Handlers, cfg.E.StreamWriter.New())
 	}
 	if len(cfg.E.Handlers) == 0 {
+		slog.Info("trace", "x", debug.Stack())
 		return Errorf("need at least one StreamHandler configured to view/capture output, add orchard.Print, or use orchard.NewHandlerOut")
 	}
 	if err := cfg.Normalized(); err != nil {
