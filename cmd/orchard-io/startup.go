@@ -50,6 +50,7 @@ func initSlog(w io.Writer, instanceID string) {
 		AddSource: false,
 		Level:     &sloglvl,
 	})).With("instance", instanceID))
+	slog.SetLogLoggerLevel(slog.LevelWarn)
 }
 
 func main() {
@@ -80,6 +81,13 @@ func main() {
 	if err := orchardyml.Load(); err != nil {
 		println(err.Error())
 		os.Exit(1)
+	}
+
+	wd, err := os.Getwd()
+	if err != nil {
+		mllm.Defaults.Thread = uuid.New()
+	} else {
+		mllm.Defaults.Thread = mllm.ThreadHasher(wd)
 	}
 	customSystemPrompt := ""
 	outputOnly := false
@@ -256,6 +264,7 @@ func main() {
 		return nil
 	})
 	flag.Parse()
+
 	if logwriter == nil {
 		if w, err := getWriter("6"); err == nil {
 			logwriter = w
@@ -293,7 +302,7 @@ func main() {
 		mllm.Defaults.ThinkNewline = false
 	}
 	if err := testWriters(writerConfig); err != nil {
-		log.Fatalf("%+v", err)
+		log.Fatalf("oops: %+v", err)
 	}
 
 	// load the environment file
@@ -306,6 +315,8 @@ func main() {
 	}
 	ocfg.E.StreamWriter = writerConfig
 	ocfg.E.Handlers = append(ocfg.E.Handlers, ocfg.E.StreamWriter.New())
+
+	ocfg.PreTextHookEditP1 = compactor.V1
 	ocfg.Toolbox = orchard.AllTools
 	if customSystemPrompt != "" {
 		if ocfg.PromptType == 0 {

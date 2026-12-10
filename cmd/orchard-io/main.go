@@ -21,7 +21,7 @@ import (
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard"
 	"github.com/aerth/orchard/pkg/bgjobs"
-	"github.com/aerth/orchard/pkg/compactor"
+	"github.com/aerth/orchard/pkg/socommon"
 	"github.com/aerth/orchard/pkg/visions"
 	"gorm.io/gorm"
 )
@@ -170,22 +170,23 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	if mllm.Defaults.Thread == uuid.Nil() {
 		mllm.Defaults.Thread = mllm.ThreadHasher(wd)
 	}
-	if os.Getenv("NO_USAGE") == "" {
+	if os.Getenv("ORCHARD_NO_USAGE") == "" {
 		mllm.DefaultOptions.StreamOptions = map[string]any{"include_usage": true}
 	}
-	client.E.ThreadID = mllm.Defaults.Thread
-	client.PreTextHookEditP1 = compactor.V1
 
-	// for orchard-io to print tool output
+	// for orchard-io to print tool or non-generated outputs
 	client.NonTextHook = func(m mllm.Message) error {
-		if n := mllm.Defaults.TruncateLogToolOutChars; n != 0 {
+		// auto truncate tool output
+		if m.Role == "tool" {
 			s := m.Content
-			l := len(s)
-			if n > 3 && l > n {
-				s = s[:n-3] + "..."
+			if n := mllm.Defaults.TruncateLogToolOutChars; n > 0 {
+				s = socommon.Shorten(s, n)
 			}
-			// ugly, but , does not break 2> >(jq -c)
-			slog.Info("tool output", "name", m.ToolName, "content", s)
+			if mllm.Defaults.TruncateLogToolOutChars != -1 {
+				slog.Info("tool output", "name", m.ToolName, "content", s)
+			}
+		} else {
+			slog.Info("message", "role", m.Role, "content", m.Content)
 		}
 		if sleepDur != 0 {
 			time.Sleep(sleepDur)
@@ -205,16 +206,6 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	}
 	ctx := context.Background()
 	//threadID := uuid.MustParse("7e0330fc-bb4a-48d7-aae5-bd666db0734a")
-
-	if client.E.ThreadID == uuid.Nil() {
-		client.E.ThreadID = mllm.Defaults.Thread
-	}
-	if client.E.ThreadID == uuid.Nil() {
-		panic("no thread")
-	}
-	if client.E.ThreadID == uuid.Nil() {
-		return Errorf("no thread id")
-	}
 
 	var convo mllm.ChatMessages
 	var err error
