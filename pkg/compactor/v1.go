@@ -24,38 +24,72 @@ import (
 )
 
 var (
-	CompactToolOutputLen = 1000
-	CompactConvoAtLength = 0 // disabled by default
-	//	CompactConvoAtTokens = 0 // not implemented yet
-	compactionPrompt = prompts.GetTemplate("role.compactor.txt")
-	CompressorName   = "compressor"
+	ToolEphemeral        = 10   // forget tool outputs after this many messages
+	CompactToolOutputLen = 1000 // tool outputs (read_file, etc)
+	CompactConvoAtLength = 0    // disabled by default, --autocompress-n flag
+	CompactConvoAtTokens = 0    // autocompress, --autocompress flag
+	compactionPrompt     = prompts.GetTemplate("role.compactor.txt")
 )
 
+const CompressorName = "compressor"
+
+func topTokens(convo mllm.ChatMessages) int {
+	l := len(convo)
+	for i := range convo {
+		if convo[l-1-i].Usage != nil {
+			if x := convo[l-1-i].Usage.TotalTokens; x != nil {
+				return *x
+			}
+		}
+	}
+	slog.Warn("no usage found")
+	return 0
+}
+
+type ctxkey string
+
+var ctxkeylock = ctxkey("compactor_lock")
+
 func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, error) {
-	if CompactConvoAtLength == 0 {
+	if ctx.Value(ctxkeylock) != nil {
 		return entireConvo, nil
 	}
-	if len(entireConvo) < CompactConvoAtLength {
+	ctx = context.WithValue(ctx, ctxkeylock, true)
+	if CompactConvoAtLength == 0 && CompactConvoAtTokens == 0 {
+		slog.Info("compression disabled")
 		return entireConvo, nil
 	}
+
+	ntok := topTokens(entireConvo)
+	l := len(entireConvo)
+	tooManyMessages := CompactConvoAtLength != 0 && l > CompactConvoAtLength
+	tooManyTokens := CompactConvoAtTokens != 0 && ntok > CompactConvoAtTokens
+	if !tooManyMessages && !tooManyTokens {
+		slog.Info("too small for compression", "ntok", ntok, "l", l, "atLength", CompactConvoAtLength, "atTokens", CompactConvoAtTokens)
+		return entireConvo, nil
+	}
+
 	for _, v := range entireConvo.TopN(3) {
 		if v.From == CompressorName { // TODO: prevent infinite some other way once we count token
+			slog.Info("already compressed recently") // TODO: allow
 			return entireConvo, nil
 		}
 	}
-	l := len(entireConvo)
-	upper := l - 5
+	upper := l - 5 // L 9 - 5 => 4
 	lower := 5
 	if upper < lower {
+		slog.Warn("TODO: compression", "upper", upper, "lower", lower, "l", l)
 		return entireConvo, nil
 	}
 	chunksize := 5
 	if l <= chunksize {
+		slog.Warn("TODO: compression", "upper", upper, "lower", lower, "l", l, "chunkSize", chunksize)
 		return entireConvo, nil
 	}
 	var newconvo mllm.ChatMessages
 	var err error
 	for b := 0; b < l; b += chunksize {
+		slog.Info("compressing", "b", b, "e", b+chunksize, "l", l)
 		e := min(b+chunksize, l) // -1 to keep tip
 		chunk := entireConvo[b:e]
 
@@ -63,7 +97,10 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 		if e == l {
 			intro += "\n\nThis is the final compression chunk slice. Be sure to clarify the next steps for the agent to complete the task."
 		}
-		chunk, err = compactChunk(ctx, intro, chunk)
+
+		// do the compression for small chunk (TODO: more context..)
+
+		chunk, err = compactChunk(ctx, b, l, intro, chunk)
 		if err != nil {
 			return entireConvo, err
 		}
@@ -80,6 +117,7 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 		newconvo = append(newconvo, chunk...)
 	}
 	if len(newconvo) == 0 {
+		slog.Info("no compression")
 		return entireConvo, fmt.Errorf("could not compress")
 	}
 	if entireConvo.Top().MessageID != newconvo.Top().MessageID {
@@ -147,9 +185,9 @@ func (k *K) Slice() []string {
 }
 
 func (k *K) keepExec(ctx context.Context, args map[string]any) (any, error) {
-	arg, ok := args["name"].(string)
+	arg, ok := args["id"].(string)
 	if !ok || arg == "" {
-		return "Need 'name' parameter for keep message", nil
+		return "Need 'id parameter for keep message", nil
 	}
 	k.keepersmu.Lock()
 	defer k.keepersmu.Unlock()
@@ -173,7 +211,7 @@ func (t templateData) HasTool(name string) bool {
 	return false
 }
 
-func E(tpl *template.Template, data templateData) string {
+func makeCompressionTemplate(tpl *template.Template, data templateData) string {
 	var buf bytes.Buffer
 	err := tpl.Execute(&buf, data)
 	if err != nil {
@@ -182,23 +220,35 @@ func E(tpl *template.Template, data templateData) string {
 	return buf.String()
 }
 
+// Flags for Compressor Flags
 func Flags() {
-	flag.IntVar(&CompactToolOutputLen, "compact-toolout-size", CompactToolOutputLen, "compact all tool outputs that are larger than n characters (0 disable)")
-	flag.IntVar(&CompactConvoAtLength, "compact-at-length", CompactConvoAtLength, "compress conversation after it grows to n messages (0 disable)")
+	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
+		"forget tool outputs after this many messages")
+	flag.IntVar(&CompactToolOutputLen, "autocompress-tool", CompactToolOutputLen,
+		"compact all tool outputs that are larger than n characters (0 disable, see also --tool-ephemeral)")
+	flag.IntVar(&CompactConvoAtTokens, "autocompress-n", CompactConvoAtTokens,
+		"compress conversation after it grows to n tokens (0 disable)")
+	flag.IntVar(&CompactConvoAtLength, "autocompress", CompactConvoAtLength,
+		"compress conversation after it grows to n messages (0 disable)")
 }
 
-func compactChunk(ctx context.Context, intro string, chunk mllm.ChatMessages, handlers ...mllm.StreamHandler) (mllm.ChatMessages, error) {
-	if len(chunk) < 3 {
-		return chunk, nil
+func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMessages, handlers ...mllm.StreamHandler) (mllm.ChatMessages, error) {
+	if len(chunk) == 0 {
+		slog.Warn("compactChunk given empty chunk", "i", i, "l", l, "intro", intro)
+		return nil, nil
 	}
-	var llm2 mllm.E
-	if lm, ok := mllm.CtxClient(ctx); ok {
-		llm2 = lm
-	} else {
-		llm2 = mllm.Default()
+	slog.Info("compactChunk", "intro", intro, "len", len(chunk))
+	cfg, ok := orchard.CtxConfig(ctx)
+	if !ok {
+		var llm2 mllm.E
+		if lm, ok := mllm.CtxClient(ctx); ok {
+			llm2 = lm
+		} else {
+			llm2 = mllm.Default()
+		}
+		cfg.E = llm2
 	}
-	cfg, _ := orchard.CtxConfig(ctx)
-	cfg.E = llm2
+	//cfg.E = llm2
 	for i := range chunk { // should work anyways
 		if chunk[i].MessageID == uuid.Nil() {
 			chunk[i].MessageID = uuid.New()
@@ -214,23 +264,24 @@ func compactChunk(ctx context.Context, intro string, chunk mllm.ChatMessages, ha
 		}
 	}
 	tools := mllm.Tools{KeepMessageTool(keeper)}
-	llm2.Tools = tools.ToMarshalers()
-	llm2.Handlers = append(llm2.Handlers, handlers...)
-	compressionConvo := mllm.Messages{
-		{Role: "system", Content: E(compactionPrompt, templateData{e: llm2, Toolbox: tools})},
-		{Role: "user", Content: intro + "\n" + FormatConvo(chunk, keeper.Slice())},
+	//cfg.E.Tools = tools.ToMarshalers()
+	cfg.Toolbox = tools
+	cfg.E.Handlers = append(cfg.E.Handlers, handlers...)
+	//cfg.E.StreamWriter = mllm.W1{Writer: io.Discard}
+	compressionConvo := mllm.ChatMessages{
+		{Role: "system", Content: makeCompressionTemplate(compactionPrompt, templateData{e: cfg.E, Toolbox: tools})},
+		{Role: "user", Content: intro + "\n" + FormatConvo(i, l, chunk, keeper.Slice())},
 	}
 	if testing.Testing() {
 		println(compressionConvo.Top().Content)
 	}
 	hasTools := true
+	cfg.Think = false
+	var outputConvo mllm.ChatMessages
 	for i := 0; i < 10 && hasTools; i++ {
-		if cfg.PreTextHook != nil {
-			if err := cfg.PreTextHook(); err != nil {
-				return chunk, err
-			}
-		}
-		got, err := llm2.Get(ctx, compressionConvo, false)
+		// GENERATE
+		var got mllm.ChatResponse
+		err := cfg.Run(ctx, compressionConvo)
 		if err != nil {
 			slog.Error("could not run compaction", "err", err)
 			return chunk, err // return full convo
@@ -239,20 +290,23 @@ func compactChunk(ctx context.Context, intro string, chunk mllm.ChatMessages, ha
 			slog.Warn("no compression message", "got", got)
 			return chunk, nil
 		}
-		compressionConvo = append(compressionConvo, got.Message)
+		compressionConvo = append(compressionConvo, *got.Message.ToChatMessage(CompressorName))
 		hasTools = len(got.Message.ToolCalls) != 0
 		for i := range got.Message.ToolCalls {
+
+			/// TODO: self-healing after errors
+
 			var call mllm.Call[map[string]any]
 			err = json.Unmarshal(got.Message.ToolCalls[i], &call)
 			if err != nil {
-				return chunk, Errorf("unmarshal tool call %d: %w", i, err)
+				return chunk, Errorf("unmarshal JSON tool call %d: %w", i, err)
 			}
 			out, err := keeper.keepExec(ctx, call.Function.Arguments)
 			if err != nil {
 				return chunk, Errorf("keepExec: %w", err)
 			}
 			toolout := mllm.ReplyTool(call, out)
-			compressionConvo = append(compressionConvo, toolout)
+			compressionConvo = append(compressionConvo, *toolout.ToChatMessage(CompressorName))
 			if fn := cfg.NonTextHook; fn != nil {
 				err = fn(toolout)
 				if err != nil {
@@ -261,11 +315,14 @@ func compactChunk(ctx context.Context, intro string, chunk mllm.ChatMessages, ha
 			}
 		}
 	}
-	got := compressionConvo.Top()
-	got.Role = "assistant" // TODO: ??
-	got.Content = "[compressor]\n" + got.Content
-	chunk = append(keeper.Keepers(), mllm.ChatMessages{*got.ToThreadMessage(CompressorName, threadID)}...)
-	return chunk, nil
+	got := compressionConvo.Top() // top is the summary
+	compressorMessage := *got.ToThreadMessage(CompressorName, threadID)
+	compressorMessage.Content += " [compressed]"
+	return append(outputConvo, compressorMessage), nil
+	// got.Role = "assistant" // TODO: ??
+	// got.Content = "[compressor]\n" + got.Content
+	// chunk = append(keeper.Keepers(),
+	// return chunk, nil
 }
 
 var Errorf = stackerr.Errorf
@@ -300,16 +357,18 @@ time.Sleep(time.Second * 2)
 return convo, nil*/
 //}
 
+// FormatConvo is for the compression routine
 var FormatConvo = formatConvo
 
-func formatConvo(chatMessages mllm.ChatMessages, keepers []string) string {
+// formatConvo for the compression routine
+func formatConvo(at, l int, chatMessages mllm.ChatMessages, keepers []string) string {
 	buf := new(bytes.Buffer)
 	w := io.Writer(buf)
 	if testing.Testing() {
 		w = io.MultiWriter(buf, os.Stderr)
 	}
 
-	for _, m := range chatMessages {
+	for i, m := range chatMessages {
 		if m.MessageID == uuid.Nil() {
 			panic("convo must have messageId")
 		}
@@ -323,7 +382,9 @@ func formatConvo(chatMessages mllm.ChatMessages, keepers []string) string {
 		}
 		_, _ = fmt.Fprintf(w, "\n---\nID=%s (%s)\n", m.MessageID, x)
 		if m.Role == "tool" {
-			if len(m.Content) > CompactToolOutputLen && !keeping {
+			if ToolEphemeral != 0 && l-1-(at+i) > ToolEphemeral {
+				m.Content = "(tool output as vanished)"
+			} else if CompactToolOutputLen != 0 && len(m.Content) > CompactToolOutputLen && !keeping {
 				m.Content = "(tool output omitted for compaction process, do not keep)"
 			}
 			_, _ = fmt.Fprintf(w, "%s (%s): %s\n", m.Role, m.ToolName, m.Content)

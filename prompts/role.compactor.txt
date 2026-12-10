@@ -7,7 +7,7 @@ rules:
 {{if .HasTool "keep_messages"}}
 4. tool usage: 
 - use keep_messages for verbatim strings.
-- this is a two-step process: call the tool, then provide the compression text.
+- keep_messages is a two-step process: call the tool, then provide the compression text.
 - use message IDs to avoid large payload overhead.
 {{end}}
 5. constraints:
@@ -15,6 +15,9 @@ rules:
 - do not use markdown, headers, or filler text.
 - do not synthesize data; report only what is present.
 - if the agent's logic is flawed, compress the state as it exists.
+- if the agent's task is unclear, compress the state as it exists.
+- if you do not understand a message, compress the state as it exists.
+- if a task if completed, the summary must reflect that ("Task Completed! <summary of work done>").
 
 output format:
 - wrap the summary in <summary></summary> tags.
