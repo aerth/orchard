@@ -63,9 +63,9 @@ The `-e` flag selects a different environment file:
 | Variable | Description | Behavior |
 |----------|-------------|----------|
 | `LLM_THINK` | Sets the thinking mode for LLM requests | If non-empty, sets `defaults.Think` |
-| `TERM` | Terminal type | Used with `NO_COLOR` to enable dim colored output |
+| `TERM` | Terminal type | If non-empty, enables colored thinking |
 | `NO_COLOR` | Disables colored output | If empty and `TERM` is set, dim colors are enabled |
-| `NO_USAGE` | Disables usage statistics | If empty, usage stats are included in stream output |
+| `ORCHARD_NO_USAGE` | Disables usage statistics | If empty, usage stats are included in stream output |
 
 ### Environment Pass-Through to Tools (OKENVNAMES)
 
