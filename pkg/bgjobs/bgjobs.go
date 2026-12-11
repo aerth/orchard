@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 	"uuid"
@@ -22,6 +21,8 @@ import (
 )
 
 // JobState holds the read-only state of a background job
+//
+// created by [NewJob]
 type JobState struct {
 	Ctx        context.Context
 	Cancel     context.CancelCauseFunc
@@ -31,6 +32,7 @@ type JobState struct {
 	reportArgs
 }
 
+// IsFinished returns true if the job is finished-but-not-consumed
 func IsFinished(jobID uuid.UUID) (bool, bool) {
 	j, ok := PeekJob(jobID)
 	return j.isFinished, ok
@@ -43,6 +45,7 @@ type jobst[T any] struct {
 
 var jobs = jobst[JobState]{m: map[uuid.UUID]JobState{}}
 
+// PeekJob returns the job state without consuming it
 func PeekJob(id uuid.UUID) (JobState, bool) {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
@@ -50,6 +53,7 @@ func PeekJob(id uuid.UUID) (JobState, bool) {
 	return a, ok
 }
 
+// UpdateJob marks the job as finished
 func UpdateJob(id uuid.UUID, isFinished bool) {
 	jobs.mu.Lock()
 	defer jobs.mu.Unlock()
@@ -74,6 +78,7 @@ func ConsumeJob(id uuid.UUID) (JobState, bool) {
 	return a, ok
 }
 
+// ListJobs lists known jobs managed by this instance
 func ListJobs() []uuid.UUID {
 	return jobs.ListJobs()
 }
@@ -91,10 +96,6 @@ func (j *jobst[T]) ListJobs() []uuid.UUID {
 	return a
 }
 
-func RegisterJob(id uuid.UUID, v JobState) {
-	jobs.RegisterJob(id, v)
-}
-
 func (j *jobst[T]) RegisterJob(id uuid.UUID, v T) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -106,6 +107,9 @@ func (j *jobst[T]) RegisterJob(id uuid.UUID, v T) {
 
 var noBg = os.Getenv("ORCHARD_WAIT") == "1"
 
+// BgwrapV1 wraps execFn in a background goroutine
+//
+// signature matches toolboxes.ExecFunc
 func BgwrapV1(execFn func(ctx context.Context, args json.RawMessage) (any, error)) func(ctx context.Context, args json.RawMessage) (any, error) {
 	return func(ctx context.Context, args json.RawMessage) (any, error) {
 		if noBg {
@@ -126,13 +130,13 @@ func BgwrapV1(execFn func(ctx context.Context, args json.RawMessage) (any, error
 			ctx = WithJobID(ctx, jobID)
 		}
 		job := NewJob(ctx, jobID, args)
-		RegisterJob(jobID, job)
+		jobs.RegisterJob(jobID, job)
 		go job.run(execFn)
 		return makejobmessage(job.reportArgs), nil
 	}
 }
 
-var ErrFinishedOK = errors.New("finished ok")
+var ErrFinishedOK = errors.New("job finished ok")
 
 func ListJobsFS() []uuid.UUID {
 	found, err := filepath.Glob(filepath.Join(bgdir, "*", "started.txt"))
@@ -184,7 +188,6 @@ func (j JobState) run(execFn func(ctx context.Context, args json.RawMessage) (an
 
 type reportArgs struct {
 	JobID       string
-	Depth       int
 	DB          string
 	Output      string
 	WorkLog     string
@@ -209,13 +212,10 @@ func NewJob(ctx context.Context, jobID uuid.UUID, args json.RawMessage) JobState
 	if jobID == uuid.Nil() {
 		panic("job id is nil")
 	}
-	depth, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
-	depth = max(depth, 1)
 	ctx, cancel := context.WithCancelCause(ctx)
 	job := JobState{Ctx: ctx, Cancel: cancel, Args: args, JobID: jobID}
 	rep := reportArgs{
 		JobID:       jobID.String(),
-		Depth:       depth,
 		WorkLog:     filepath.Join(bgdir, jobID.String(), "work.log"),
 		StartedFile: filepath.Join(bgdir, jobID.String(), "started.txt"),
 		DB:          filepath.Join(bgdir, jobID.String(), "history.db"),
