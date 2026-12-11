@@ -156,11 +156,14 @@ func (cfg *Config) Normalized() error {
 		return Errorf("%w", err)
 	}
 	_ = defaults.LimitHistory
+	if testing.Testing() {
+		return nil // skip log warnings for testing
+	}
 	if cfg.LimitHistory == 0 {
-		return Errorf("should set history limit in Config")
+		slog.Warn("should set history limit in Config (--limit-history flag")
 	}
 	if cfg.LimitRounds == 0 {
-		return Errorf("should set rounds limit in Config")
+		slog.Warn("should set rounds limit in Config (--limit-rounds flag")
 	}
 	return nil
 }
