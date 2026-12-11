@@ -10,7 +10,21 @@ import (
 // var imageAttachmentRegex = regexp.MustCompile(`\[/?[^\]]+\.(?i)(jpg|jpeg|png)\]`)
 
 // var imageAttachmentRegex = regexp.MustCompile(`\[/?([^\]]+\.(?i)(jpg|jpeg|png))\]`)
-var imageAttachmentRegex = regexp.MustCompile(`\[/?([^\]]+\.(?i)(jpg|jpeg|png))\]`)
+var (
+	imageAttachmentRegex = regexp.MustCompile(`\[/?([^\]]+\.(?i)(jpg|jpeg|png))\]`)
+	bracketTags          = regexp.MustCompile(`\[([^\]]+)\]`)
+)
+
+func BracketTags(s string) []string {
+	matches := bracketTags.FindAllStringSubmatch(s, -1)
+	var result []string
+	for _, match := range matches {
+		if len(match) > 1 { // skip the full match
+			result = append(result, match[1]) // get the bracket word
+		}
+	}
+	return result
+}
 
 // FindImagePaths searches for strings matching patterns like [/path/to/file.jpg] or [/path/to/file.png]
 func FindImagePaths(s string) []string {
