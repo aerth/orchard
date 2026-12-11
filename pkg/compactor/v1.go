@@ -23,6 +23,8 @@ import (
 	"github.com/aerth/orchard/prompts"
 )
 
+var Errorf = stackerr.Errorf
+
 var (
 	ToolEphemeral        = 10   // forget tool outputs after this many messages
 	CompactToolOutputLen = 1000 // tool outputs (read_file, etc)
@@ -114,7 +116,7 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 
 		chunk, err = compactChunk(ctx, b, l, intro, chunk)
 		if err != nil {
-			return entireConvo, err
+			return entireConvo, Errorf("%w", err)
 		}
 		mllm.Slog().Debug("done compressing", "from", l, "to", len(chunk))
 		if Debug || testing.Testing() {
@@ -130,9 +132,10 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 	}
 	if len(newconvo) == 0 {
 		slog.Info("no compression")
-		return entireConvo, fmt.Errorf("could not compress")
+		return entireConvo, Errorf("could not compress")
 	}
 	if entireConvo.Top().MessageID != newconvo.Top().MessageID {
+		slog.Warn("had to add top message")
 		newconvo = append(newconvo, entireConvo.Top()) // re-add most recent to keep pattern
 	}
 	return newconvo, nil
@@ -324,8 +327,6 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 	// chunk = append(keeper.Keepers(),
 	// return chunk, nil
 }
-
-var Errorf = stackerr.Errorf
 
 /* OLD:
 slog.Info("begin compaction", "size", len(convo))
