@@ -8,11 +8,11 @@ import (
 	"log/slog"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"text/template"
 	"time"
 
+	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/prompts"
 )
 
@@ -99,14 +99,10 @@ func (t templateData) ToolsJSON() string {
 	return string(b)
 }
 
-// Depth shows *next* depth since ORCHARD_DEPTH has been incremented at boot
+// Depth shows *current* depth (top level is 1)
 // used for adding/omitting prompt text by depth
 func (t templateData) Depth() int {
-	n, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
-	if n == 0 {
-		return 1
-	}
-	return n
+	return orchardenv.Depth()
 }
 
 func (t templateData) HasTool(name string) bool {
