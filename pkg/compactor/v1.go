@@ -106,11 +106,9 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 		return entireConvo, nil
 	}
 
-	for _, v := range entireConvo.TopN(3) {
-		if v.From == CompressorName { // TODO: prevent infinite some other way once we count token
-			slog.Info("already compressed recently") // TODO: allow
-			return entireConvo, nil
-		}
+	if isCompressed(entireConvo.TopN(5)) {
+		slog.Info("already compressed recently") // TODO: allow
+		return entireConvo, nil
 	}
 	const chunksize = 5
 	upper := l - chunksize // L 9 - 5 => 4
@@ -260,6 +258,9 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 	if len(chunk) == 0 {
 		slog.Warn("compactChunk given empty chunk", "i", i, "l", l, "intro", intro)
 		return nil, nil
+	}
+	if isCompressed(chunk) {
+		return chunk, nil
 	}
 	slog.Info("compactChunk", "intro", intro, "len", len(chunk))
 	cfg, ok := orchard.CtxConfig(ctx)
