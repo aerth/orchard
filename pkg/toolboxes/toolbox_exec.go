@@ -50,12 +50,12 @@ func getEnvironment(pyFilePath string) []string {
 		}
 	}
 	for _, v := range orchardenv.OKENVNAMES() {
+		e := os.Getenv(v)
+		v = strings.TrimPrefix(v, "SUBAGENT_")
 		if _, found := envmap[v]; !found { // allow dot env to override per-tool
-			e := os.Getenv(v)
 			if e != "" {
 				envmap[v] = e
 			}
-
 		}
 	}
 
@@ -202,24 +202,33 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	if err := json.Unmarshal(args, &argsmap); err != nil {
 		return nil, err
 	}
-	if len(s.features) != 0 {
-		mllm.Slog().Info("running with features", "features", s.features)
-	}
 	var err error
-	for _, v := range s.features {
-		if ctx, err = processFeature(ctx, argsmap, v); err != nil {
-			return nil, err
-		}
-	}
+
+	// TOOL FEATURES: add job_id first
+
 	var eenv0 []string
-	if _, ok := argsmap["job_id"]; !ok { // give a job_id always
+	if alreadyJobID, ok := argsmap["job_id"]; !ok { // give a job_id always
 		jobID, ok := bgjobs.CtxJobID(ctx)
-		if !ok {
+		if !ok { // allow tool-runner to give a job_id
+			slog.Debug("had to generate a job ID")
 			jobID = uuid.New()
 		}
 		ctx = bgjobs.WithJobID(ctx, jobID)
 		argsmap["job_id"] = JSON(jobID.String())
 		eenv0 = append(eenv0, fmt.Sprintf("%sJOB_ID=%s", toolargenvprefix, jobID.String()))
+	} else {
+		// args already had a job_id
+		slog.Warn("tool MUST NOT have job_id param, use a different param name!!", "tool_name", s.Name, "job_id_arg", alreadyJobID)
+	}
+
+	// add feature args/env
+	if len(s.features) != 0 {
+		mllm.Slog().Info("running with features", "features", s.features)
+	}
+	for _, v := range s.features {
+		if ctx, err = processFeature(ctx, argsmap, v); err != nil {
+			return nil, err
+		}
 	}
 
 	for i, param := range s.params { // s.params is slice

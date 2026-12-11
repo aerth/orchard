@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"path/filepath"
 	"slices"
+	"strconv"
+	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
@@ -90,7 +93,8 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v F
 	case "job_id":
 		// handled elsewhere
 	case "bgdir":
-		argsmap["bgdir"] = JSON(bgjobs.BGDir())
+		jobID := uuid.MustParse(must(strconv.Unquote(string(argsmap["job_id"])))) // TODO: simplify
+		argsmap["bgdir"] = JSON(filepath.Join(bgjobs.BGDir(), jobID.String()))
 	case "jobs_list":
 		argsmap["jobs_list"] = JSON(bgjobs.ListJobs())
 	case "wait":
@@ -105,4 +109,11 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v F
 	}
 
 	return ctx, nil
+}
+
+func must[T any](s T, err error) T {
+	if err != nil {
+		panic(err.Error())
+	}
+	return s
 }

@@ -24,6 +24,37 @@ import (
 	"github.com/aerth/mostly/stackerr"
 )
 
+// LoadDynamicTools colon separated list of dirs
+//
+// should replace [New]
+func LoadDynamicTools(dir string) mllm.Tools {
+	homedir, _ := os.UserHomeDir()
+	if homedir == "" {
+		homedir = "."
+	}
+	var a mllm.Tools
+	for dir := range strings.SplitSeq(dir, ":") {
+		dir = strings.Replace(dir, "~", homedir, 1)
+		dir = os.ExpandEnv(dir)
+		dir = strings.TrimSpace(dir)
+		dir = filepath.Clean(dir)
+		if dir == "." { // Clean returns '.'
+			continue
+		}
+		a = append(a, loadDynamicToolsSingleDir(dir)...)
+	}
+	return a
+}
+
+func loadDynamicToolsSingleDir(dir string) mllm.Tools {
+	box, err := NewToolboxFS(dir)
+	if err != nil {
+		slog.Error("toolbox load", "err", err)
+		os.Exit(1)
+	}
+	return box.AllTools()
+}
+
 // AllTools does not include the manager t.ToolSpec()
 func (t *ToolboxManager) AllTools() Tools {
 	if t == nil {
@@ -274,29 +305,28 @@ func (o OrchParams) ToMap() OrchParamMap {
 	}
 */
 
+func isPrivateDir(name string) bool {
+	return strings.HasPrefix(name, ".") || strings.HasPrefix(name, "disabled") || name == "tmp"
+}
+
 // NewToolboxFS scans the filesystem under the base path and dynamically constructs Toolboxes.
 // It ignores non-tool files, empty directories, and python files directly in the base directory.
 func NewToolboxFS(basepath string) (*ToolboxManager, error) {
 	if debugToolGen {
 		mllm.Slog().Info("NewToolboxFS Reading filesystem", "basepath", basepath)
 	}
+	// auto-descend into 'toolboxes' dir if found
 	if _, err := os.Stat(filepath.Join(basepath, "toolboxes")); err == nil {
 		basepath = filepath.Join(basepath, "toolboxes")
 	}
+	// expand tilde
 	if strings.HasPrefix(basepath, "~/") {
 		basepath = strings.Replace(basepath, "~/", os.ExpandEnv("$HOME")+"/", 1)
 	}
+	basepath = filepath.Clean(basepath)
 	entries, err := os.ReadDir(basepath) // TODO: fs
 	if err != nil {
-		return nil, stackerr.Errorf("toolbox scan: readdir %w", err)
-	}
-	entries = slices.DeleteFunc(entries, func(v fs.DirEntry) bool {
-		return !v.IsDir() || strings.HasPrefix(v.Name(), ".") || strings.HasPrefix(v.Name(), "disabled") || v.Name() == "tmp"
-	})
-	if debugToolGen {
-		for i := range entries {
-			mllm.Slog().Info("found entry filesystem toolbox", "e", entries[i])
-		}
+		return nil, stackerr.Errorf("toolbox read dir: %w", err)
 	}
 	x, err := NewToolboxEntries(os.ReadDir, os.ReadFile, basepath, entries)
 	if err != nil {
@@ -354,7 +384,10 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 		return mllm.Tool{}, nil
 	}
 
-	description, params, requiredParamNames, features := parsePythonMetadata(scriptFilepath, string(contentBytes))
+	description, params, requiredParamNames, features, err := parsePythonMetadata(scriptFilepath, string(contentBytes))
+	if err != nil {
+		return mllm.Tool{}, stackerr.Errorf("parse comment spec: %w", err)
+	}
 	if description == "" {
 		description = "Executes " + toolName
 	}
@@ -466,21 +499,22 @@ func newToolboxEntry(entry fs.DirEntry, subEntries []fs.DirEntry, tmm toolmaker)
 	}, nil
 }
 
+// NewToolboxEntries scan dir that has dirs
 func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error),
 	readFile func(name string) ([]byte, error),
 	basepath string, entries []fs.DirEntry,
 ) (*ToolboxManager, error) {
-	var tbs Toolboxes
-
+	// tools go in toolboxes.
+	entries = slices.DeleteFunc(entries, func(v fs.DirEntry) bool {
+		return !v.IsDir() || isPrivateDir(v.Name())
+	})
 	if len(entries) > MaxToolboxes {
 		return nil, stackerr.Errorf("too many toolboxes (%d) > %d", len(entries), MaxToolboxes)
 	}
-	//log.Printf("Toolbox Directories: %q", entries)
-
+	var tbs Toolboxes
 	var err error
 	for _, entry := range entries {
 		var subEntries []fs.DirEntry
-		//var specFile []byte
 		if entry.IsDir() {
 			subEntries, err = readDir(filepath.Join(basepath, entry.Name()))
 			if err != nil {
