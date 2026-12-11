@@ -66,7 +66,7 @@ func Test03(t *testing.T) {
 		return
 	}
 	ctx := t.Context()
-	toolbox, err := toolboxes.New("testdata/testtools")
+	toolbox, err := toolboxes.LoadDynamicTools("testdata/testtools")
 	if err != nil {
 		t.Fatal(err)
 	}
