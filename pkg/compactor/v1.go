@@ -1,3 +1,4 @@
+// Package compactor will be renamed to compression
 package compactor
 
 import (
