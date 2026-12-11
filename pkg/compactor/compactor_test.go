@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"testing"
 
@@ -17,6 +18,7 @@ import (
 //var testconvo string
 
 func TestCompactor(t *testing.T) {
+	t.Chdir("../../")
 	if os.Getenv("ORCHARD_TEST_COMPRESSION") == "" {
 		t.SkipNow()
 		return
@@ -30,10 +32,10 @@ func TestCompactor(t *testing.T) {
 		return
 	}
 	var convo mllm.ChatMessages
-	testconvo, err := os.ReadFile("test.convo.big.json")
+	testconvo, err := os.ReadFile("testdata/mock/test.convo.big.json")
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			t.Skip("skipping compression test: test.convo.big.json not found")
+			t.Skip("skipping compression test: testdata/mock/test.convo.big.json not found")
 			return
 		}
 		t.Fatal(err)
@@ -47,25 +49,35 @@ func TestCompactor(t *testing.T) {
 	t.Run(fmt.Sprintf("should-immediately-compact-%d", len(convo)), func(t *testing.T) {
 		ctx := t.Context()
 		compactor.CompactConvoAtLength = 10
+		compactor.ToolEphemeral = 0
 		cfg.PreTextHookEditP1 = compactor.V1
-		cfg.E.Options.Debug = 2
 		ctx = mllm.WithClient(ctx, cfg.E)
+		l := len(convo)
+		ntoken1 := 0
+		if u := convo.TopRole("assistant").Usage; u != nil && u.TotalTokens != nil {
+			ntoken1 = *u.TotalTokens
+		}
 		got, err := compactor.V1(ctx, convo)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%+v", err)
 		}
+		ntoken2 := 0
+		if u := got.TopRole("assistant").Usage; u != nil && u.TotalTokens != nil {
+			ntoken2 = *u.TotalTokens // not accurate
+		}
+		slog.Info("compressed", "l", l, "newlen", len(got), "was", ntoken1, "tokens", ntoken2)
 
 		if len(got) >= len(convo) {
-			t.Fatal(fmt.Errorf("did not compress"))
+			t.Fatal(fmt.Errorf("did not compress (%d >= %d", len(got), len(convo)))
 		}
-		println("got", len(got))
-		for _, v := range got {
-			println(v.Role, v.Content)
-		}
+		//	println("got", len(got))
+		//	for i, v := range got {
+		//		fmt.Println(i, v.Role, v.Content)
+		//	}
 		b, err := json.MarshalIndent(got, "", " ")
 		if err != nil {
 			t.Fatal(err)
 		}
-		_ = os.WriteFile("convo.tmp.json", b, 0o644)
+		_ = os.WriteFile("tmp/convo.tmp.json", b, 0o644)
 	})
 }
