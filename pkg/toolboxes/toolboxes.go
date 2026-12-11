@@ -27,7 +27,7 @@ import (
 // LoadDynamicTools colon separated list of dirs
 //
 // should replace [New]
-func LoadDynamicTools(dir string) mllm.Tools {
+func LoadDynamicTools(dir string) (mllm.Tools, error) {
 	homedir, _ := os.UserHomeDir()
 	if homedir == "" {
 		homedir = "."
@@ -41,18 +41,21 @@ func LoadDynamicTools(dir string) mllm.Tools {
 		if dir == "." { // Clean returns '.'
 			continue
 		}
-		a = append(a, loadDynamicToolsSingleDir(dir)...)
+		box, err := loadDynamicToolsSingleDir(dir)
+		if err != nil {
+			return a, stackerr.Errorf("%w", err)
+		}
+		a = append(a, box...)
 	}
-	return a
+	return a, nil
 }
 
-func loadDynamicToolsSingleDir(dir string) mllm.Tools {
+func loadDynamicToolsSingleDir(dir string) (mllm.Tools, error) {
 	box, err := NewToolboxFS(dir)
 	if err != nil {
-		slog.Error("toolbox load", "err", err)
-		os.Exit(1)
+		return nil, stackerr.Errorf("%w", err)
 	}
-	return box.AllTools()
+	return box.AllTools(), nil
 }
 
 // AllTools does not include the manager t.ToolSpec()
