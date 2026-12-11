@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"log/slog"
+	"log"
 	"os"
 	"slices"
 	"strings"
@@ -29,11 +29,16 @@ func main() {
 	}
 
 	// use ~/.config/orchard/env
-	_ = godotenv.Load(os.ExpandEnv("${XDG_CONFIG_HOME}/orchard/env"))
+	if err := godotenv.Load(os.ExpandEnv("${XDG_CONFIG_HOME}/orchard/env")); err != nil {
+		log.Fatalf("%+v", err)
+	}
 
 	// has bash tool by default, but might have ORCHARD_TOOLS dir
 	if dir := os.Getenv("ORCHARD_TOOLS"); dir != "" {
-		box := loadDynamicTools(dir)
+		box, err := toolboxes.LoadDynamicTools(dir)
+		if err != nil {
+			log.Fatalf("%+v", err)
+		}
 		orchard.AllTools = box // in this example, replace. no bash tool if tools found
 		// or:
 		//orchard.AllTools = append(orchard.AllTools, box...) // append for keeping bash tool
@@ -53,13 +58,4 @@ func main() {
 		println("Error:", err.Error())
 		os.Exit(2)
 	}
-}
-
-func loadDynamicTools(dir string) mllm.Tools {
-	box, err := toolboxes.NewToolboxFS(dir)
-	if err != nil {
-		slog.Error("toolbox load", "err", err)
-		os.Exit(1)
-	}
-	return box.AllTools()
 }

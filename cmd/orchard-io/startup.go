@@ -9,9 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -46,7 +44,7 @@ var writerConfig = mllm.W1{
 }
 
 func initSlog(w io.Writer, instanceID string) {
-	slog.SetDefault(slog.New(slog.NewJSONHandler(logwriter, &slog.HandlerOptions{
+	slog.SetDefault(slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
 		AddSource: false,
 		Level:     &sloglvl,
 	})).With("instance", instanceID))
@@ -54,10 +52,8 @@ func initSlog(w io.Writer, instanceID string) {
 }
 
 func main() {
-	currentdepth, _ := strconv.Atoi(os.Getenv("ORCHARD_DEPTH"))
-	currentdepth = max(currentdepth, 1)
-	_ = os.Setenv("ORCHARD_DEPTH", strconv.Itoa(currentdepth+1))
-	instanceID := fmt.Sprintf("%d:%s", currentdepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
+	currentDepth := orchardenv.Depth()
+	instanceID := fmt.Sprintf("%d:%s", currentDepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
 	logwriter = defaultStderr
 
 	// add instance to slog
@@ -73,7 +69,7 @@ func main() {
 		}
 	}
 
-	if currentdepth >= 5 {
+	if currentDepth >= 5 {
 		fmt.Println("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
 		os.Exit(1)
 	}
@@ -339,13 +335,6 @@ func main() {
 	}
 	noTools := slices.Contains(allowedToolNames, "none")
 	if otools := os.Getenv("ORCHARD_TOOLS"); otools != "" && !noTools {
-		if strings.HasPrefix(otools, "~/") {
-			otools = strings.Replace(otools, "~/", os.ExpandEnv("$HOME")+"/", 1) // TODO: more tilde + expand env elsewhere
-		}
-		otools = os.ExpandEnv(otools)
-		if _, err := os.Stat(filepath.Join(otools, "toolboxes")); err == nil {
-			otools = filepath.Join(otools, "toolboxes")
-		}
 		box, err := toolboxes.NewToolboxFS(otools)
 		if err != nil {
 			slog.Error("toolbox load", "err", fmt.Sprintf("%+v", err)) // TODO: slog stackerr auto slog trace is broken?
