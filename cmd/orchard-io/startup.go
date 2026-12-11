@@ -18,7 +18,7 @@ import (
 	"github.com/aerth/orchard"
 	"github.com/aerth/orchard/pkg/bashtooler"
 	"github.com/aerth/orchard/pkg/bgjobs"
-	"github.com/aerth/orchard/pkg/compactor"
+	"github.com/aerth/orchard/pkg/compression"
 	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/pkg/orchardyml"
 	"github.com/aerth/orchard/pkg/toolboxes"
@@ -96,7 +96,7 @@ func main() {
 	sleepDur := time.Second * 2
 
 	mllm.Flags()
-	compactor.Flags()
+	compression.Flags()
 	orchard.Flags(&sloglvl)
 
 	flag.BoolVar(&outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
@@ -312,7 +312,7 @@ func main() {
 	ocfg.E.StreamWriter = writerConfig
 	ocfg.E.Handlers = append(ocfg.E.Handlers, ocfg.E.StreamWriter.New())
 
-	ocfg.PreTextHookEditP1 = compactor.V1
+	ocfg.PreTextHookEditP1 = compression.V1
 	ocfg.Toolbox = orchard.AllTools
 	if customSystemPrompt != "" {
 		if ocfg.PromptType == 0 {

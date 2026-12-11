@@ -1,5 +1,5 @@
-// Package compactor will be renamed to compression
-package compactor
+// Package compression ...
+package compression
 
 import (
 	"bytes"

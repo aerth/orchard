@@ -1,4 +1,4 @@
-package compactor_test
+package compression_test
 
 import (
 	_ "embed"
@@ -11,13 +11,13 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard"
-	"github.com/aerth/orchard/pkg/compactor"
+	"github.com/aerth/orchard/pkg/compression"
 )
 
 //nogo:embed test.convo.big.json
 //var testconvo string
 
-func TestCompactor(t *testing.T) {
+func TestCompression(t *testing.T) {
 	t.Chdir("../../")
 	if os.Getenv("ORCHARD_TEST_COMPRESSION") == "" {
 		t.SkipNow()
@@ -48,16 +48,16 @@ func TestCompactor(t *testing.T) {
 	mllm.Defaults.KeepAlive = 0
 	t.Run(fmt.Sprintf("should-immediately-compact-%d", len(convo)), func(t *testing.T) {
 		ctx := t.Context()
-		compactor.CompactConvoAtLength = 10
-		compactor.ToolEphemeral = 0
-		cfg.PreTextHookEditP1 = compactor.V1
+		compression.CompactConvoAtLength = 10
+		compression.ToolEphemeral = 0
+		cfg.PreTextHookEditP1 = compression.V1
 		ctx = mllm.WithClient(ctx, cfg.E)
 		l := len(convo)
 		ntoken1 := 0
 		if u := convo.TopRole("assistant").Usage; u != nil && u.TotalTokens != nil {
 			ntoken1 = *u.TotalTokens
 		}
-		got, err := compactor.V1(ctx, convo)
+		got, err := compression.V1(ctx, convo)
 		if err != nil {
 			t.Fatalf("%+v", err)
 		}
