@@ -16,3 +16,4 @@ notes
 NOTES.md
 private
 compile_commands.json
+testdata/mock
