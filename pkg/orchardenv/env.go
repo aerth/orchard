@@ -1,9 +1,12 @@
-// orchardenv cleans up the environment
+// Package orchardenv cleans up the environment
 package orchardenv
 
 import (
+	"log/slog"
 	"os"
 	"slices"
+	"strconv"
+	"strings"
 )
 
 var okkeys = []string{
@@ -54,21 +57,46 @@ var okkeys = []string{
 	"GOFLAGS",
 	"GO111MODULE",
 	"GODEBUG",
-	"ORCHARD_DEPTH", // recursion
+	"ORCHARD_DEPTH", // recursion: next orchard command will increase
+}
+
+var originalDepth = os.Getenv("ORCHARD_DEPTH")
+
+func Depth() int {
+	n, _ := strconv.Atoi(originalDepth)
+	return max(1, n)
 }
 
 // RemoveOKEnv if app doesnt want certain environment in tool calls
 //
 // There is no Add. Adding is done by creating .env file in a ORCHARD_TOOLS dir.
 func RemoveOKEnv(names ...string) {
-	okkeys = slices.DeleteFunc(okkeys, func(v string) bool {
+	okkeys = slices.DeleteFunc(slices.Clone(okkeys), func(v string) bool {
 		return slices.Contains(names, v)
 	})
 }
 
-// OKENVNAMES is list of env var names (K)
+func internalOK() []string {
+	var ks []string
+	// also use SUBAGENT_
+	for _, ee := range os.Environ() {
+		if strings.HasPrefix(ee, "SUBAGENT_") {
+			k, _, ok := strings.Cut(ee, "=")
+			if !ok {
+				slog.Warn("what", "ee", ee)
+				continue
+			}
+			ks = append(ks, k)
+			//		k = strings.TrimPrefix(k, "SUBAGENT_") // TODO: use this line elsewhere
+
+		}
+	}
+	return ks
+}
+
+// OKENVNAMES is list of env var names (K) that are considered safe to pass to toolbox functions
 func OKENVNAMES() []string {
-	return slices.Clone(okkeys)
+	return append(internalOK(), okkeys...)
 }
 
 // OKENVA is environ
@@ -101,6 +129,8 @@ func OKENVMAP() map[string]string {
 var internalnames = []string{"ORCHARD_NOW", "ORCHARD_CONFIG"}
 
 // ExtendedOKENVMAP for clear reset
+//
+// This is used in orchard-tui (beginning of main) at startup to clear all env
 func ExtendedOKENVMAP() map[string]string {
 	envmap := map[string]string{}
 	for _, a := range []([]string){OKENVNAMES(), internalnames} {
