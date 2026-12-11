@@ -6,11 +6,16 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 
 	"github.com/aerth/orchard/pkg/orderedmap"
 )
 
 type PropertyType []string
+
+func (p PropertyType) Is(s string) bool {
+	return slices.Contains(p, s)
+}
 
 var AlwaysListType = false
 
