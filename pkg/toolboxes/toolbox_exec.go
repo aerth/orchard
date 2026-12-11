@@ -51,8 +51,8 @@ func getEnvironment(pyFilePath string) []string {
 	}
 	for _, v := range orchardenv.OKENVNAMES() {
 		e := os.Getenv(v)
-		v = strings.TrimPrefix(v, "SUBAGENT_")
-		if _, found := envmap[v]; !found { // allow dot env to override per-tool
+		v = strings.TrimPrefix(v, "SUBAGENT_") // pass SUBAGENT_ envs to tool call
+		if _, found := envmap[v]; !found {     // allow dot env to override per-tool
 			if e != "" {
 				envmap[v] = e
 			}
