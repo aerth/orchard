@@ -31,6 +31,18 @@ var (
 	compactionPrompt     = prompts.GetTemplate("role.compactor.txt")
 )
 
+// Flags for Compressor Flags
+func Flags() {
+	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
+		"forget tool outputs after this many messages, 0 to disable")
+	flag.IntVar(&CompactToolOutputLen, "autocompress-tool", CompactToolOutputLen,
+		"compact all tool outputs that are larger than n characters (0 disable, see also --tool-ephemeral)")
+	flag.IntVar(&CompactConvoAtLength, "autocompress-n", CompactConvoAtLength,
+		"compress conversation after it grows to n messages (default 0 disable)")
+	flag.IntVar(&CompactConvoAtTokens, "autocompress", CompactConvoAtTokens,
+		"compress conversation after it grows to n tokens (default 0 disable)")
+}
+
 const CompressorName = "compressor"
 
 func topTokens(convo mllm.ChatMessages) int {
@@ -218,18 +230,6 @@ func makeCompressionTemplate(tpl *template.Template, data templateData) string {
 		panic(err.Error())
 	}
 	return buf.String()
-}
-
-// Flags for Compressor Flags
-func Flags() {
-	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
-		"forget tool outputs after this many messages")
-	flag.IntVar(&CompactToolOutputLen, "autocompress-tool", CompactToolOutputLen,
-		"compact all tool outputs that are larger than n characters (0 disable, see also --tool-ephemeral)")
-	flag.IntVar(&CompactConvoAtTokens, "autocompress-n", CompactConvoAtTokens,
-		"compress conversation after it grows to n tokens (0 disable)")
-	flag.IntVar(&CompactConvoAtLength, "autocompress", CompactConvoAtLength,
-		"compress conversation after it grows to n messages (0 disable)")
 }
 
 func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMessages, handlers ...mllm.StreamHandler) (mllm.ChatMessages, error) {
