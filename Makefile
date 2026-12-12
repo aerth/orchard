@@ -1,7 +1,9 @@
 SHELL := /bin/bash
 PREFIX ?= ${HOME}
+
+# PKGS for test suite, (occasionally needs to be updated)
 PKGS=./cmd/orchard-io ./cmd/orchard-lite ./pkg/bashtooler \
-	 ./pkg/bgjobs ./pkg/builtintools ./pkg/compactor ./pkg/orchardenv \
+	 ./pkg/bgjobs ./pkg/builtintools ./pkg/compression ./pkg/orchardenv \
 	 ./pkg/orchardyml ./pkg/orderedmap ./pkg/rege ./pkg/systemprompts \
 	 ./pkg/toolboxes ./pkg/visions ./pkg/yoke
 
