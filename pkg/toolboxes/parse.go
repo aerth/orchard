@@ -97,7 +97,7 @@ func parsePythonMetadata(filename string, content string) (description string, p
 		return description, params, requiredParamNames, features, err
 	}
 	for _, feature := range features {
-		if err = loadFeature(feature); err != nil {
+		if err = loadFeature(filename, feature); err != nil {
 			return description, params, requiredParamNames, features, err
 		}
 	}
@@ -151,7 +151,7 @@ func addParam(filename string, after string, requiredArgs *[]string) (OrchParam,
 	}
 	if rem != "" {
 		paramDesc += rem
-		mllm.Slog().Warn("TOOLBOX: assuming param is [string] -- add [string] to end of param description to hide this log message", "param", paramName, "remainder", rem, "full_description", paramDesc, "file", filename)
+		mllm.Slog().Warn("TOOLBOX: assuming param is [string] -- add [string] to end of param description to hide this log message", "param", paramName, "remainder", rem, "full_description", paramDesc, "file", filepath.Base(filename))
 	}
 	return param, true
 }

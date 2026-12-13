@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"os"
+	"maps"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/aerth/mostly/godotenv"
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 
@@ -79,7 +80,7 @@ var (
 	ErrFeatureEnv  = errors.New("environment variable not present")
 )
 
-func loadFeature(feature Feature) error {
+func loadFeature(filename string, feature Feature) error {
 	switch feature.Name {
 	case "path":
 		needCommands := strings.Split(feature.Args, ",")
@@ -89,9 +90,25 @@ func loadFeature(feature Feature) error {
 			}
 		}
 	case "env":
+
+		checkElsewhere := filepath.IsAbs(filename)
+		ee := map[string]string{}
+		maps.Copy(ee, orchardenv.OKENVMAP())
+		if checkElsewhere {
+			bucketenv := filepath.Join(filepath.Dir(filename), ".env")              // neighboring .env
+			tbdirenv := filepath.Join(filepath.Dir(filepath.Dir(filename)), ".env") // or main toolbox .env
+			{
+				got, _ := godotenv.Read(bucketenv)
+				maps.Copy(ee, got)
+			}
+			{
+				got, _ := godotenv.Read(tbdirenv)
+				maps.Copy(ee, got)
+			}
+		}
 		for needEnv := range strings.SplitSeq(feature.Args, ",") {
 			needEnv = strings.TrimSpace(needEnv)
-			if _, ok := os.LookupEnv(needEnv); !ok {
+			if _, ok := ee[needEnv]; !ok {
 				return stackerr.Errorf("env %s %w", needEnv, ErrFeatureEnv)
 			}
 		}
