@@ -73,19 +73,19 @@ func (f Features) Names() []string {
 // processFeature during tool run. argsmap is being modified
 //
 // see [parsePythonMetadata]
-func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v Feature) (context.Context, error) {
+func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, feature Feature) (context.Context, error) {
 	//caller1, _ := mllm.CtxCaller(ctx)
 	e, _ := mllm.CtxClient(ctx)
-	if v.Name == "" {
-		slog.Warn("broken feature no name", "feature", v)
+	if feature.Name == "" {
+		slog.Warn("broken feature no name", "feature", feature)
 		return ctx, nil
 	}
-	if _, ok := argsmap[v.Name]; ok {
-		return ctx, stackerr.Errorf("already had arg: %s", v.Name)
+	if _, ok := argsmap[feature.Name]; ok {
+		return ctx, stackerr.Errorf("already had arg: %s", feature.Name)
 	}
 	// if this parameter matches the feature name
 	// add the feature as if the llm called with these args
-	switch v.Name {
+	switch feature.Name {
 	case "database":
 		argsmap["database"] = JSON(orchardenv.DatabasePath()) // TODO: use other path and move it after?
 	case "thread_id":
@@ -99,12 +99,12 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, v F
 		argsmap["jobs_list"] = JSON(bgjobs.ListJobs())
 	case "wait":
 		_ = featureRequirements // TODO:
-		if v.Args != "" {
-			argsmap["wait"] = JSON(v.Args)
+		if feature.Args != "" {
+			argsmap["wait"] = JSON(feature.Args)
 		}
 		// no change, will be detected elsewhere
 	default:
-		slog.Warn("unknown feature, should you update orchard?", "feature_name", v.Name)
+		slog.Warn("unknown feature, should you update orchard?", "feature_name", feature.Name)
 		// ignore
 	}
 
