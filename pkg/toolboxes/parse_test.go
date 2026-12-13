@@ -197,7 +197,7 @@ func TestFeaturePath(t *testing.T) {
 	t.Run("should-handle-path-present", func(t *testing.T) {
 		scriptMake := `
 # Description: Just a description.
-# Feature: path:make
+# Feature: path:make,go
 `
 		var err error
 		_, _, _, _, err = parsePythonMetadata("build.bash", scriptMake)
@@ -208,7 +208,7 @@ func TestFeaturePath(t *testing.T) {
 	t.Run("should-handle-path-missing", func(t *testing.T) {
 		scriptMakeV42 := `
 # Description: This should fail as there is no makeV42 in PATH.
-# Feature: path:makeV42
+# Feature: path:makeV42,foo
 `
 
 		var err error
