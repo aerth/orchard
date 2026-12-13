@@ -141,7 +141,11 @@ func (cfg Config) GormThreadReader(ctx context.Context, threadID uuid.UUID) (con
 	if cfg.LimitHistory == 0 {
 		cfg.LimitHistory = 100 // use limit for gorm
 	}
-	return unstable{}.GormThreadReader(ctx, cfg.DB, cfg.E.ThreadID, cfg.LimitHistory)
+	got, err := unstable{}.GormThreadReader(ctx, cfg.DB, cfg.E.ThreadID, cfg.LimitHistory)
+	if err != nil {
+		return got, stackerr.Errorf("%w", err)
+	}
+	return got, nil
 }
 
 // Normalized config using var.go's [defaults] and [Custom]

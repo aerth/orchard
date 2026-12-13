@@ -45,7 +45,16 @@ func (unstable) Names(tools mllm.Tools) []string {
 }
 
 func (unstable) GormThreadReader(ctx context.Context, db gorm.CreateInterface[mllm.ChatMessage], threadID uuid.UUID, limit int) (mllm.ChatMessages, error) {
-	convo, err := db.Where("thread = ?", threadID.String()).Order("created_at desc").Limit(limit).Find(ctx)
+	if db == nil {
+		return nil, Errorf("no db")
+	}
+	if ctx == nil {
+		panic("nil ctx")
+	}
+	convo, err := db.
+		Where("thread = ?", threadID.String()).
+		Order("created_at desc").Limit(limit).
+		Find(ctx)
 	if err != nil {
 		return nil, Errorf("db: thread %s, %w", threadID, err)
 	}
