@@ -56,10 +56,17 @@ func parsePythonMetadata(filename string, content string) (description string, p
 			mllm.Slog().Info("Parsing metadata", "filename", filepath.Base(filename), "line", line)
 		}
 		if after, ok := strings.CutPrefix(line, "Feature:"); ok {
-			after = strings.TrimSpace(after)
+			after = strings.TrimSpace(after) // " env:FOO" ==>  "env:FOO"
 			arg1, arg2, _ := strings.Cut(after, " ")
 			arg1 = strings.TrimSpace(arg1)
 			arg2 = strings.TrimSpace(arg2)
+			if arg2 == "" {
+				pre, post, ok := strings.Cut(arg1, ":")
+				if ok {
+					arg1 = pre
+					arg2 = post
+				}
+			}
 			features = append(features, Feature{
 				Name: arg1,
 				Args: arg2,
@@ -84,6 +91,14 @@ func parsePythonMetadata(filename string, content string) (description string, p
 				}
 				params = append(params, param)
 			}
+		}
+	}
+	if err != nil {
+		return description, params, requiredParamNames, features, err
+	}
+	for _, feature := range features {
+		if err = loadFeature(feature); err != nil {
+			return description, params, requiredParamNames, features, err
 		}
 	}
 	return description, params, requiredParamNames, features, err

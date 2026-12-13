@@ -1,6 +1,7 @@
 package toolboxes
 
 import (
+	"errors"
 	"log/slog"
 	"slices"
 	"testing"
@@ -145,6 +146,75 @@ func TestParseToolScript(t *testing.T) {
 		}
 		if len(features) != 0 {
 			t.Errorf("expected 0 features, got %d", len(features))
+		}
+	})
+}
+
+func TestFeatureEnv(t *testing.T) {
+	// TODO: the feature "env:FOO" requires that FOO is present, but might be in a toolbox/bucket/.env file!
+	t.Run("should-handle-env-feature-missing", func(t *testing.T) {
+		script := `
+# Description: Just a description.
+# Feature: env:SOMEFOOVARIABLE
+`
+		_, _, _, _, err := parsePythonMetadata("desc_only.bash", script)
+		if !errors.Is(err, ErrFeatureEnv) {
+			t.Fatal("wanted ErrFeatureEnv")
+		}
+	})
+	t.Run("should-handle-env-feature-present", func(t *testing.T) {
+		script := `
+# Description: Just a description.
+# Feature: env:PATH
+`
+		description, params, requiredParamNames, features, err := parsePythonMetadata("desc_only.bash", script)
+		if description != "Just a description." {
+			t.Errorf("expected 'Just a description.', got %q", description)
+		}
+		if len(params) != 0 {
+			t.Errorf("expected 0 params, got %d", len(params))
+		}
+		if err != nil {
+			t.Error(err)
+		}
+		if len(requiredParamNames) != 0 {
+			t.Errorf("expected 0 required params, got %d", len(requiredParamNames))
+		}
+		if len(features) != 1 {
+			t.Errorf("expected 1 feature, got %d", len(features))
+			return
+		}
+		if features[0].Name != "env" {
+			t.Errorf("expected feature 'env', got %q", features[0].Name)
+		}
+		if features[0].Args != "PATH" {
+			t.Errorf("expected feature arg 'PATH', got %q", features[0].Args)
+		}
+	})
+}
+
+func TestFeaturePath(t *testing.T) {
+	t.Run("should-handle-path-present", func(t *testing.T) {
+		scriptMake := `
+# Description: Just a description.
+# Feature: path:make
+`
+		var err error
+		_, _, _, _, err = parsePythonMetadata("build.bash", scriptMake)
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	t.Run("should-handle-path-missing", func(t *testing.T) {
+		scriptMakeV42 := `
+# Description: This should fail as there is no makeV42 in PATH.
+# Feature: path:makeV42
+`
+
+		var err error
+		_, _, _, _, err = parsePythonMetadata("build42.bash", scriptMakeV42)
+		if err == nil {
+			t.Error("expected error, got nil")
 		}
 	})
 }

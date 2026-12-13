@@ -3,10 +3,14 @@ package toolboxes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
@@ -68,6 +72,31 @@ func (f Features) Names() []string {
 		a[i] = f[i].Name
 	}
 	return a
+}
+
+var (
+	ErrFeaturePath = errors.New("executable not found in path")
+	ErrFeatureEnv  = errors.New("environment variable not present")
+)
+
+func loadFeature(feature Feature) error {
+	switch feature.Name {
+	case "path":
+		needCommands := strings.Split(feature.Args, ",")
+		for _, needCommand := range needCommands {
+			if _, err := exec.LookPath(needCommand); err != nil {
+				return stackerr.Errorf("command %s %w", needCommand, ErrFeaturePath)
+			}
+		}
+	case "env":
+		for needEnv := range strings.SplitSeq(feature.Args, ",") {
+			needEnv = strings.TrimSpace(needEnv)
+			if _, ok := os.LookupEnv(needEnv); !ok {
+				return stackerr.Errorf("env %s %w", needEnv, ErrFeatureEnv)
+			}
+		}
+	}
+	return nil
 }
 
 // processFeature during tool run. argsmap is being modified
