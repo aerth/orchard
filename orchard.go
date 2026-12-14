@@ -135,6 +135,12 @@ func (cfg Config) GormThreadReader(ctx context.Context, threadID uuid.UUID) (con
 	if cfg.DB == nil {
 		return nil, Errorf("no db")
 	}
+	if ctx == nil {
+		panic("no ctx")
+	}
+	if threadID == uuid.Nil() {
+		return nil, Errorf("no threadID")
+	}
 	if cfg.LimitHistory == 0 {
 		cfg.LimitHistory = defaults.LimitHistory
 	}
