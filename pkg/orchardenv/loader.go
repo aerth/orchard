@@ -36,11 +36,13 @@ func LoadEnv(envFile string) {
 	if err != nil {
 		log.Fatalf("%+v", err)
 	}
-	if envFilePath == "" {
+	if strings.TrimSpace(envFilePath) == "" {
 		return
 	}
 	if err := godotenv.Load(envFile); err != nil {
-		log.Fatalf("got env: %+v", err)
+		if envFile != "" || !errors.Is(err, os.ErrNotExist) {
+			log.Fatalf("Error loading env (%q) : %+v", envFile, err)
+		}
 	}
 }
 
