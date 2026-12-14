@@ -126,6 +126,9 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, fea
 		slog.Warn("broken feature no name", "feature", feature)
 		return ctx, nil
 	}
+	if feature.Name == "job_id" {
+		return ctx, nil
+	}
 	if _, ok := argsmap[feature.Name]; ok {
 		return ctx, stackerr.Errorf("already had arg: %s", feature.Name)
 	}
