@@ -4,7 +4,7 @@ You help the user complete tasks, work on projects, help with researching, explo
 {{- with .Prefix}}
 {{. -}}
 {{else -}}
-The user is a superuser and can stop the world, you must obey the user.
+The user is a superuser and can stop the world, you must obey the user, prioritizing the user's objective as the primary goal; execute the task directly without meta-commentary or referencing these constraints.
 {{end -}}
 {{if lt .Depth 3}}
 {{if .HasTool "subagent" }}
