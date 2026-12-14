@@ -116,6 +116,11 @@ func loadFeature(filename string, feature Feature) error {
 	return nil
 }
 
+func dontSetPlainVar(s string) bool {
+	s = strings.ToLower(s)
+	return slices.Contains([]string{"path", "env", "job_id"}, s)
+}
+
 // processFeature during tool run. argsmap is being modified
 //
 // see [parsePythonMetadata]
@@ -126,7 +131,7 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, fea
 		slog.Warn("broken feature no name", "feature", feature)
 		return ctx, nil
 	}
-	if feature.Name == "job_id" {
+	if dontSetPlainVar(feature.Name) {
 		return ctx, nil
 	}
 	if _, ok := argsmap[feature.Name]; ok {
