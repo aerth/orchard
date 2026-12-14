@@ -285,7 +285,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	var outputMessage string
 
 	ext := filepath.Ext(pyFilePath)
-	mllm.Slog().Info("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
+	mllm.Slog().Debug("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
 	var ct string
 	switch ext {
 	case ".py":

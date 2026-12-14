@@ -183,7 +183,7 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 				s = socommon.Shorten(s, n)
 			}
 			if mllm.Defaults.TruncateLogToolOutChars != -1 {
-				slog.Info("tool output", "name", m.ToolName, "content", s)
+				slog.Debug("tool output", "name", m.ToolName, "content", s)
 			}
 		} else {
 			slog.Info("message", "role", m.Role, "content", m.Content)
