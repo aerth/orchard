@@ -5,48 +5,71 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/aerth/mostly/godotenv"
 )
 
-func LoadEnv(envFile string) {
-	basename := "env"
-	if envFile == "none" { // -e flag
-		return
+// OrchardDir returns the path to the orchard directory
+func OrchardDir(paths ...string) string {
+	if d := os.Getenv("ORCHARD_HOME"); d != "" {
+		return filepath.Join(d, filepath.Join(paths...))
 	}
-	if _, err := os.Stat(envFile); err == nil {
-		if err := godotenv.Load(envFile); err != nil {
-			log.Fatalf("got env: %+v", err)
-		}
-		//	println("loaded file", filepath.Base(envFile))
-		return
+	xd := os.Getenv("XDG_CONFIG_HOME")
+	if xd == "" {
+		xd = filepath.Join(os.Getenv("HOME"), ".config")
 	}
-	// -e foo => ~/.config/orchard/env.foo
-	if base := filepath.Base(envFile); base == envFile {
-		// its a base name such as 'dev' or 'testing' , becomes 'env.dev' or 'env.testing'
-		basename = "env." + base
-		envFile = ""
+	xd = filepath.Join(xd, "orchard")
+	if len(paths) == 0 {
+		return xd
 	}
+	return filepath.Join(xd, filepath.Join(paths...))
+}
 
-	// resolve in usual places TODO: stat these in outsideworld package
+// LoadEnv loads the env file at boot
+//
+// If path is absolute, or path exists, is used.
+// If no path separator and no file extension, use ~/.config/orchard/env.{word}
+// If no path separator, and extension/dot,  use ~/.config/orchard/{word}
+func LoadEnv(envFile string) {
+	envFilePath, err := getEnvFilePath(envFile)
+	if err != nil {
+		log.Fatalf("%+v", err)
+	}
+	if envFilePath == "" {
+		return
+	}
+	if err := godotenv.Load(envFile); err != nil {
+		log.Fatalf("got env: %+v", err)
+	}
+}
+
+func getEnvFilePath(envFile string) (path string, err error) {
+	basename := "env"
+	if envFile == "none" { // '-e none' flag or ORCHARD_ENV=none shell
+		return
+	}
+	isCustom := envFile != ""
 	if envFile == "" {
-		if _, ok := os.LookupEnv("XDG_CONFIG_HOME"); ok {
-			envFile = os.ExpandEnv("${XDG_CONFIG_HOME}/orchard/" + basename)
-		} else if _, ok := os.LookupEnv("HOME"); ok {
-			envFile = os.ExpandEnv("${HOME}/.config/orchard/" + basename)
-		} else if _, err := os.Stat("/etc/orchard/" + basename); err == nil {
-			envFile = os.ExpandEnv("/etc/orchard/" + basename)
-		}
+		envFile = filepath.Join(OrchardDir(), basename) // default
 	}
-	// -e ./foo or -e /foo
-	if envFile != "" && envFile != "none" {
-		if err := godotenv.Load(envFile); err != nil {
-			if !errors.Is(err, os.ErrNotExist) {
-				log.Fatalf("dot env: %+v", err)
-			}
-			//	} else {
-			//		slog.Debug("loaded env file")
-			//		println("loaded file", filepath.Base(envFile))
-		}
+	// exists or absolute path
+	_, err = os.Stat(envFile)
+	if err == nil {
+		return envFile, nil
 	}
+	if !isCustom && errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if !strings.Contains(envFile, ".") {
+		// is env.foo
+		envFile = filepath.Join(OrchardDir(), basename+"."+envFile)
+	} else {
+		// is .env or foo.env
+		envFile = filepath.Join(OrchardDir(), envFile)
+	}
+	if _, err := os.Stat(envFile); err != nil {
+		return "", err
+	}
+	return envFile, nil
 }
