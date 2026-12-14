@@ -65,10 +65,10 @@ func RunLua(ctx context.Context, wd string, environ []string, readFile func(stri
 		})
 }
 
-func RunPy(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
+func RunPy(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, error) {
 	b, err := readFile(filename)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	stdin := bytes.NewReader(b)
 	return RunPyStdin(ctx, stdin,
@@ -106,8 +106,10 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 		if _, err := io.Copy(stdinBuf, stdinReal); err != nil {
 			return "", "", stackerr.Errorf("reading stdin failed: %w", err)
 		}
-		if err := ValidateCommand(stdinBuf.String()); err != nil {
-			return "", "", stackerr.Errorf("command validation failed: %w", err)
+		if len(params.Args) > 0 && params.Args[0] == "/dev/stdin" {
+			if err := ValidateCommand(stdinBuf.String()); err != nil {
+				return "", "", stackerr.Errorf("command validation failed: %w", err)
+			}
 		}
 		stdin = stdinBuf
 	}
@@ -118,10 +120,6 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	cmd := exec.CommandContext(ctx, bashExec, args...)
 	var combinedbuf bytes.Buffer // both stderr+stdout
 	var output bytes.Buffer      // clean output (stdout only)
-	if params.WorkingDir == "" {
-		params.WorkingDir = "."
-	}
-
 	var combined io.Writer
 	if EchoBash { // live bash output (risky now with image tools)
 		if tty == nil {
@@ -245,7 +243,7 @@ var (
 var otoolsdir string
 
 // RunPyStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
-func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, error) {
+func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, string, error) {
 	args := params.Args
 	args = append([]string{"-"}, args...)
 	// otools/.venv/bin/python
@@ -256,10 +254,10 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 	abs, err := os.Readlink(filepath.Join(otoolsdir, python3Executable))
 	if err != nil {
 		slog.Warn("uhoh ", "err", err)
-		return "", fmt.Errorf("finding python failed: %w", err)
+		return "", "", fmt.Errorf("finding python failed: %w", err)
 	}
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", nil
+		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
 	}
 	cmd := exec.CommandContext(ctx, abs, args...)
 	var buf bytes.Buffer
@@ -270,24 +268,30 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 	if EchoPython {
 		mw = io.MultiWriter(log.Writer(), &buf)
 	}
+	var out bytes.Buffer
+	output := io.MultiWriter(&out, mw)
 	cmd.Dir = params.WorkingDir
 	cmd.Stderr = mw
-	cmd.Stdout = mw
+	cmd.Stdout = output
 	cmd.Stdin = stdin
 	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
 	if err := cmd.Run(); err != nil {
 		//		wd, _ := os.Getwd()
 		if errors.Is(err, context.Canceled) {
-			return strings.TrimSpace(buf.String()) + " (canceled)", err
+			return strings.TrimSpace(buf.String()) + " (canceled)", "", err
 		}
 		slog.Error(fmt.Sprintf("got err running cmd from %s: %s", params.WorkingDir, buf.String()))
 		err = errors.Join(err, fmt.Errorf("%s", buf.String()))
-		return strings.TrimSpace(buf.String()), err
+		return strings.TrimSpace(buf.String()), "", err
 	}
 	if EchoPython {
 		println(buf.String())
 	}
-	return strings.TrimSpace(buf.String()), nil
+	ct := http.DetectContentType(out.Bytes())
+	if params.NoCombinedStderr || strings.HasPrefix(ct, "image/") {
+		return strings.TrimSpace(out.String()), ct, nil
+	}
+	return strings.TrimSpace(buf.String()), ct, nil
 }
 
 // RunLuaStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
