@@ -1,78 +1,110 @@
-# Toolbox Features Manual
+# Toolbox Tool Creation Manual
 
-This manual describes the available features for tool makers. These features are used to define requirements, modify arguments, and provide environment context for your toolbox tools.
+This manual provides instructions for developers ("tool makers") to create custom tools for Orchard. Orchard supports Bash, Python, Lua, and JS scripts.
 
-## Overview
+## Project Structure
+Toolboxes are organized into directories. Each directory represents a toolbox.
+- Tools are placed in subdirectories within a toolbox directory.
+- A `.env` file in a toolbox folder (e.g., `web/.env`) will be used by all scripts in that specific toolbox.
+- A global `.env` file in the base toolbox directory (e.g., `./.env`) is used as a fallback.
 
-Features are defined in a `foo:bar baz` format, where `foo` is the feature name and `bar baz` are the arguments.
+## Creating a Tool
+Create a script file with a supported extension (`.bash`, `.py`, `.lua`, `.js`). The tool name is derived from the filename.
 
-## Supported Features
+### Metadata Specification
+Metadata can be defined in one of two ways:
 
-### `path`
-Verifies that specific commands are present in the system's executable path.
-- **Argument Format**: Comma-separated list of commands (e.g., `ls,grep`).
-- **Effect**: Validation check. If any command is missing, the tool will fail to initialize.
+#### 1. Comment-based (Recommended)
+Add comments at the top of your script using the `#` prefix (or `--` for Lua). The parser looks for specific keys:
 
-### `env`
-Verifies that specific environment variables are present before the tool runs.
-- **Argument Format**: Comma-separated list of environment variable names.
-- **Effect**: Validation check. If an environment variable is missing, the tool will fail to initialize.
+| Key | Description | Example |
+| :--- | :--- | :--- |
+| `Description:` | A brief description of what the tool does. | `# Description: Search for a phrase in a file.` |
+| `Param:` | Defines an argument for the tool. | `# Param: query - The search term [string] [required]` |
+| `Feature:` | Adds special Orchard features. | `# Feature: env:API_KEY` |
 
-### `database`
-Automatically injects the database path into the tool's arguments.
-- **Argument Format**: None required.
-- **Effect**: Appends `database` argument with the value from `orchardenv.DatabasePath()`.
+**Parameter Syntax:**
+`# Param: name - description [type] [optional/required]`
 
-### `thread_id`
-Automatically injects the current thread ID into the tool's arguments.
-- **Argument Format**: None required.
-- **Effect**: Appends `thread_id` argument with the current context's thread ID.
+- **Types:** `string`, `integer`, `boolean`, `number`, `float`, `double`, `decimal`, `array`, `list`.
+- **Modifiers:** `[required]`, `[optional]`, `[hidden]`.
 
-### `bgdir`
-Automatically calculates the background job directory based on the provided `job_id`.
-- **Argument Format**: None required (requires `job_id` parameter to be present in the tool call).
-- **Effect**: Appends `bgdir` argument containing the joined path of the background directory and the job's UUID.
+#### 2. JSON Specification
+Create a file with the same name as your script but with a `.spec.json` extension (e.g., `grep.bash.spec.json`). The parser will use this instead of comments.
 
-### `jobs_list`
-Automatically injects the list of background jobs into the tool's arguments.
-- **Argument Format**: None required.
-- **Effect**: Appends `jobs_list` argument with the current list of background jobs.
-
-### `wait`
-Indicates that the tool should wait for a task to finish.
-- **Argument Format**: Optional boolean value.
-- **Requirement**: This feature requires the `job_id` parameter to be present.
-- **Effect**: If provided, the `wait` argument will be set to the specified value.
-
-## Usage Examples
-
-### Validating paths and environment variables
-```bash
-# Toolsmith configuration snippet
-features:
-  - path: docker,git
-  - env: PROJECT_ROOT,API_KEY
+```json
+{
+  "name": "grep",
+  "description": "Use grep to find line-numbers...",
+  "parameters": {
+    "type": "object",
+    "required": ["phrase"],
+    "properties": {
+      "phrase": {
+        "type": "string",
+        "description": "The text to search for"
+      },
+      "path": {
+        "type": "string",
+        "description": "Path to the file"
+      }
+    }
+  },
+  "features": []
+}
 ```
 
-### Utilizing automatic context injection
+## Advanced Features
+Use the `Feature:` tag to enable built-in functionality. These are often hidden from the LLM but injected into the script's execution environment.
+
+| Feature | Usage | Description |
+| :--- | :--- | :--- |
+| `path` | `Feature: path:ls,grep` | Ensures specific commands are available in the path. |
+| `env` | `Feature: env:SECRET_KEY` | Validates that a specific environment variable is present. |
+| `job_id` | `Feature: job_id` | Automatically injects a unique `JOB_ID` into the environment. |
+| `wait` | `Feature: wait` | Determines if the agent should wait for completion. |
+| `database` | `Feature: database` | Injects the path to the Orchard database. |
+| `thread_id` | `Feature: thread_id` | Injects the current conversation thread ID. |
+| `bgdir` | `Feature: bgdir` | Injects a unique directory path for background jobs. |
+| `jobs_list` | `Feature: jobs_list` | Injects a list of current background jobs. |
+
+## Examples
+
+### Bash Tool (`grep.bash`)
 ```bash
-# The tool will automatically receive these arguments:
-# database: /path/to/db
-# thread_id: <current_thread_id>
-# jobs_list: [...]
-features:
-  - database
-  - thread_id
-  - jobs_list
+#!/bin/bash
+# Description: Use grep (ripgrep) to find line-numbers and filenames for keywords.
+# Param: phrase - The text to search for [string] [required]
+# Param: path - Path to the file (if omitted, all subdirectories) [string] [optional]
+# Param: case_insensitive - Add -i flag if we aren't sure about spelling. [boolean] [optional]
+# Feature: path:rg
+
+flags=(--line-number --word-regexp)
+if [[ "$3" == "true" ]]; then
+    flags+=("--ignore-case")
+fi
+rg "${flags[@]}" "${1}" "${2:-.}"
 ```
 
-### Background jobs and waiting
-```bash
-# Used when interacting with background jobs
-features:
-  - wait
-  - bgdir
-  - job_id
+### Python Tool (`web_search.py`)
+```python
+# Description: Search the web for a given query.
+# Param: query - The search query [string] [required]
+# Feature: env:SEARCH_API_KEY
+
+import os
+import requests
+
+def run():
+    query = sys.argv[1]
+    api_key = os.getenv("SEARCH_API_KEY")
+    # ... logic to search web ...
+    print(f"Results for {query}")
 ```
+
+## Tool Execution Details
+- **Environment Variables:** Orchard prefixes arguments with `TOOLARG_`. For example, if you define a parameter `query`, it will be available in your script as `TOOLARG_QUERY`.
+- **Standard Streams:** Both `stdout` and `stderr` are captured and combined into the tool's output message.
+- **Input Files:** If a parameter is a `string` and is the last positional argument, Orchard may create a temporary file and pass `INPUT_FILE` as an environment variable to handle large inputs.
 
 *This document was generated by running `make genhelp`*
