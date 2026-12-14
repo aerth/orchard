@@ -112,7 +112,7 @@ func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMe
 		hooktoolenv = append(hooktoolenv, "TOOL_NAME="+toolname, "TOOL_ARGS="+toolargs) // TODO: more env
 	}
 	// run the command in bash
-	bashout, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
+	bashout, _, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
 		bashtooler.RunParams{
 			WorkingDir: ".",
 			Args:       []string{"/dev/stdin"},

@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +28,7 @@ func Init(newcleanenv func() []string) {
 	NewCleanEnviron = newcleanenv
 }
 
-func RunExecutable(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
+func RunExecutable(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, error) {
 	return RunBashScript(ctx, bytes.NewReader([]byte(filename+` "${@}"`)),
 		RunParams{
 			WorkingDir: wd,
@@ -36,10 +37,10 @@ func RunExecutable(ctx context.Context, wd string, environ []string, readFile fu
 		})
 }
 
-func RunBash(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
+func RunBash(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, error) {
 	b, err := readFile(filename)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	stdin := bytes.NewReader(b)
 	return RunBashScript(ctx, stdin,
@@ -50,10 +51,10 @@ func RunBash(ctx context.Context, wd string, environ []string, readFile func(str
 		})
 }
 
-func RunLua(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, error) {
+func RunLua(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, error) {
 	b, err := readFile(filename)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	stdin := bytes.NewReader(b)
 	return RunLuaStdin(ctx, stdin,
@@ -79,11 +80,11 @@ func RunPy(ctx context.Context, wd string, environ []string, readFile func(strin
 }
 
 type RunParams struct {
-	CombinedStderr bool
-	Args           []string
-	WorkingDir     string
-	AddEnviron     []string
-	RawOnly        bool // do not add "no content" to empty tool output
+	NoCombinedStderr bool
+	Args             []string
+	WorkingDir       string
+	AddEnviron       []string
+	RawOnly          bool // do not add "no content" to empty tool output
 }
 
 var EchoBash = os.Getenv("PRINT_BASH") != ""
@@ -98,66 +99,86 @@ var tty *os.File
 // caller must prefix args with /dev/stdin if script is stdin
 //
 // Non-zero exit will NOT return error, and instead added to output.
-func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (string, error) {
+func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (out string, ct string, err error) {
 	var stdin io.Reader
 	if stdinReal != nil {
 		stdinBuf := new(bytes.Buffer)
 		if _, err := io.Copy(stdinBuf, stdinReal); err != nil {
-			return "", stackerr.Errorf("reading stdin failed: %w", err)
+			return "", "", stackerr.Errorf("reading stdin failed: %w", err)
 		}
 		if err := ValidateCommand(stdinBuf.String()); err != nil {
-			return "", stackerr.Errorf("command validation failed: %w", err)
+			return "", "", stackerr.Errorf("command validation failed: %w", err)
 		}
 		stdin = stdinBuf
 	}
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", nil
+		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
 	}
 	args := params.Args
 	cmd := exec.CommandContext(ctx, bashExec, args...)
-	var buf bytes.Buffer
+	var combinedbuf bytes.Buffer // both stderr+stdout
+	var output bytes.Buffer      // clean output (stdout only)
 	if params.WorkingDir == "" {
 		params.WorkingDir = "."
 	}
 
-	var mw io.Writer = &buf
-	if EchoBash {
+	var combined io.Writer
+	if EchoBash { // live bash output (risky now with image tools)
 		if tty == nil {
 			f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
 			if err != nil {
-				return "", stackerr.Errorf("opening /dev/tty failed: %w", err)
+				return "", "", stackerr.Errorf("opening /dev/tty failed: %w", err)
 			}
 			tty = f
 		}
-		mw = io.MultiWriter(tty, &buf)
+		combined = io.MultiWriter(tty, &combinedbuf)
+	} else {
+		combined = &combinedbuf
 	}
 	cmd.Dir = params.WorkingDir
-	cmd.Stderr = mw
-	cmd.Stdout = mw
-	cmd.Stdin = stdin
+	cmd.Stderr = combined
+	cmd.Stdout = io.MultiWriter(combined, &output)
+	cmd.Stdin = stdin // the actual script, or possibly a stdin buffer
 	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Run(); err != nil { // non-zero normal
+		// not normal
 		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-			//		wd, _ := os.Getwd()
-			slog.Error(fmt.Sprintf("got err running cmd from %s: %s", params.WorkingDir, buf.String()))
-			err = errors.Join(err, fmt.Errorf("%s", buf.String()))
-			return strings.TrimSpace(buf.String()), err
+			if combinedbuf.Len() == 0 {
+				combinedbuf.WriteString("(no output)")
+			}
+			err = errors.Join(err, fmt.Errorf("output: %s", combinedbuf.String()))
+			return strings.TrimSpace(combinedbuf.String()), "", err
 		}
 	}
 
+	exitcode := cmd.ProcessState.ExitCode()
 	if !params.RawOnly {
-		if strings.TrimSpace(buf.String()) == "" {
-			buf.WriteString("(no output)")
+		if strings.TrimSpace(combinedbuf.String()) == "" {
+			combinedbuf.WriteString("(no output)")
 		}
 	}
 	var x string
-	if code := cmd.ProcessState.ExitCode(); code != 0 {
-		x = fmt.Sprintf("\nrun_bash exit code: %d", cmd.ProcessState.ExitCode())
+	if exitcode != 0 {
+		x = fmt.Sprintf("\nexit code: %d", exitcode)
+		return strings.TrimSpace(combinedbuf.String() + x), "", nil
 	}
-	//if EchoBash {
-	//	println(buf.String())
-	//}
-	return strings.TrimSpace(buf.String() + x), nil
+	ct = http.DetectContentType(output.Bytes())
+	if params.RawOnly || strings.HasPrefix(ct, "image/") {
+		x = "" // no extra for image
+	}
+	if ct == "application/octet-stream" {
+		ct = ""
+	}
+	if strings.HasPrefix(ct, "image/") {
+		x = ""
+	}
+	if x != "" {
+		x = fmt.Sprintf("\n%s", x)
+	}
+	if params.NoCombinedStderr {
+		return strings.TrimSpace(output.String() + x), ct, nil
+	}
+	return strings.TrimSpace(combinedbuf.String() + x), ct, nil
 }
 
 // DangerPattern holds a regex and its human-readable rejection reason.
@@ -270,13 +291,14 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 }
 
 // RunLuaStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
-func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, error) {
+func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, string, error) {
+	ct := ""
 	args := params.Args
 	args = append([]string{"-"}, args...)
 	// otools/.venv/bin/python
 	const luaExe = "lua"
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", nil
+		return "The toolcall was parsed and would have ran, but is currently disabled.", ct, nil
 	}
 	cmd := exec.CommandContext(ctx, luaExe, args...)
 	var buf bytes.Buffer
@@ -287,24 +309,30 @@ func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string
 	if EchoLua {
 		mw = io.MultiWriter(log.Writer(), &buf)
 	}
+	var out bytes.Buffer
+	output := io.MultiWriter(mw, &out)
 	cmd.Dir = params.WorkingDir
 	cmd.Stderr = mw
-	cmd.Stdout = mw
+	cmd.Stdout = output
 	cmd.Stdin = stdin
 	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
 	if err := cmd.Run(); err != nil {
 		//		wd, _ := os.Getwd()
 		if errors.Is(err, context.Canceled) {
-			return strings.TrimSpace(buf.String()) + " (canceled)", err
+			return strings.TrimSpace(buf.String()) + " (canceled)", ct, err
 		}
 		slog.Error(fmt.Sprintf("got err running cmd from %s: %s", params.WorkingDir, buf.String()))
 		err = errors.Join(err, fmt.Errorf("%s", buf.String()))
-		return strings.TrimSpace(buf.String()), err
+		return strings.TrimSpace(buf.String()), ct, err
 	}
 	if EchoLua {
 		println(buf.String())
 	}
-	return strings.TrimSpace(buf.String()), nil
+	ct = http.DetectContentType(out.Bytes())
+	if strings.HasPrefix(ct, "image/") {
+		return out.String(), ct, nil // no stderr
+	}
+	return strings.TrimSpace(buf.String()), ct, nil
 }
 
 var EchoLua = false
