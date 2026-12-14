@@ -260,6 +260,9 @@ func main() {
 		return nil
 	})
 	flag.Parse()
+	if envfile == "" {
+		envfile = orchardenv.OrchardDir("env")
+	}
 
 	if logwriter == nil {
 		if w, err := getWriter("6"); err == nil {
