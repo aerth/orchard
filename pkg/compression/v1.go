@@ -89,7 +89,7 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 
 	// compression disabled
 	if CompactConvoAtLength == 0 && CompactConvoAtTokens == 0 {
-		slog.Info("compression disabled")
+		//	slog.Debug("compression disabled")
 		return entireConvo, nil
 	}
 
