@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -91,24 +92,31 @@ func loadFeature(filename string, feature Feature) error {
 		}
 	case "env":
 
-		checkElsewhere := filepath.IsAbs(filename)
+		checkElsewhere := true //filepath.IsAbs(filename)
 		ee := map[string]string{}
 		maps.Copy(ee, orchardenv.OKENVMAP())
 		if checkElsewhere {
 			bucketenv := filepath.Join(filepath.Dir(filename), ".env")              // neighboring .env
 			tbdirenv := filepath.Join(filepath.Dir(filepath.Dir(filename)), ".env") // or main toolbox .env
 			{
-				got, _ := godotenv.Read(bucketenv)
+				got, err := godotenv.Read(bucketenv)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					slog.Error("err", "err", err)
+				}
 				maps.Copy(ee, got)
 			}
 			{
-				got, _ := godotenv.Read(tbdirenv)
+				got, err := godotenv.Read(tbdirenv)
+				if err != nil && !errors.Is(err, os.ErrNotExist) {
+					slog.Error("err", "err", err)
+				}
 				maps.Copy(ee, got)
 			}
 		}
 		for needEnv := range strings.SplitSeq(feature.Args, ",") {
 			needEnv = strings.TrimSpace(needEnv)
 			if _, ok := ee[needEnv]; !ok {
+				slog.Warn("feature missing env", "env", needEnv, "filename", filename)
 				return stackerr.Errorf("env %s %w", needEnv, ErrFeatureEnv)
 			}
 		}
