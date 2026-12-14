@@ -74,7 +74,7 @@ func main() {
 		os.Exit(1)
 	}
 	//
-	if err := orchardyml.Load(); err != nil {
+	if err := orchardyml.Load(orchard.Custom.PostToolHookCommands); err != nil {
 		println(err.Error())
 		os.Exit(1)
 	}

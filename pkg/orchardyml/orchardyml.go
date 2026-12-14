@@ -10,7 +10,7 @@ import (
 	"path/filepath"
 
 	"github.com/aerth/mostly/stackerr"
-	"github.com/aerth/orchard"
+	"github.com/aerth/orchard/pkg/socommon"
 	"github.com/goccy/go-yaml"
 )
 
@@ -28,8 +28,27 @@ func (y Y) ToYAML() string {
 	return string(b)
 }
 
+var orchardymlfile = "orchard.yml"
+
+func Flag(s string) error {
+	// noop: unused, we parse before flag.Parse
+	orchardymlfile = s
+	return nil
+}
+
 func LocateParse() (Y, error) {
-	name := "./orchard.yml"
+	name := orchardymlfile
+	chdir, _ := socommon.PeekFlag("-C")
+	if n, ok := socommon.PeekFlag("-c"); ok {
+		name = n
+	}
+	if !filepath.IsAbs(name) && chdir != "" {
+		var err error
+		name, err = resolvePath(chdir, name)
+		if err != nil {
+			return Y{}, err
+		}
+	}
 	b, err := os.ReadFile(name)
 	if errors.Is(err, os.ErrNotExist) {
 		return Y{}, err
@@ -44,6 +63,16 @@ func LocateParse() (Y, error) {
 		return y, stackerr.Errorf("parse: %w", err)
 	}
 	return y, nil
+}
+
+func resolvePath(arg, name string) (string, error) {
+	if st, err := os.Stat(arg); err == nil && !st.IsDir() {
+		return arg, nil
+	}
+	if arg != "" {
+		return filepath.Join(arg, name), nil
+	}
+	return name, nil
 }
 
 func Parse(b []byte) (Y, error) {
@@ -72,18 +101,23 @@ func Parse(b []byte) (Y, error) {
 
 var ErrHasAll = errors.New("err has all")
 
-// Load should be called *before* the first Flag() function.
+// Load ./orchard.yml for project-specific env/args/hooks
+//
+// Load should be called *before* the first Flag() function,  way before flag.Parse
 //
 // Modifies os.Args, env, and tool-hooks.
-func Load() error {
+func Load(outHooks map[string]string) error {
 	if os.Getenv("NO_CONFIG") != "" {
 		return nil
 	}
-	if os.Getenv("ORCHARD_CONFIG") == "none" { // load ./orchard.yml for project-specific env/args/hooks
+	if cfgfile := os.Getenv("ORCHARD_CONFIG"); cfgfile == "none" {
 		return nil
+	} else if cfgfile != "" {
+		orchardymlfile = cfgfile
 	}
 	yopt, err := LocateParse()
-	if errors.Is(err, os.ErrNotExist) {
+
+	if errors.Is(err, os.ErrNotExist) && orchardymlfile == "orchard.yml" {
 		return nil
 	}
 	if err != nil {
@@ -93,7 +127,9 @@ func Load() error {
 	//	for k, v := range yopt.ToolHooks {
 	//		println(k+":", v)
 	//	}
-	maps.Copy(orchard.Custom.PostToolHookCommands, yopt.ToolHooks)
+	if outHooks != nil {
+		maps.Copy(outHooks, yopt.ToolHooks)
+	}
 
 	got, k := yopt.Args["all"]
 	if k {

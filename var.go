@@ -13,6 +13,7 @@ import (
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard/pkg/builtintools"
+	"github.com/aerth/orchard/pkg/orchardyml"
 )
 
 // AllTools helper is not used by orchard package, but may be used in main.
@@ -196,6 +197,7 @@ func Flags(sloglvl *slog.LevelVar) {
 	flag.IntVar(&defaults.LimitHistory, "limit-history", defaults.LimitHistory, "limit history (convo) given to llm")
 	flag.IntVar(&defaults.LimitRounds, "limit-rounds", defaults.LimitRounds, "limit rounds (turns) in the loop (-1 infinite)")
 	flag.DurationVar(&sleepBetween, "slow", sleepBetween, "sleep between turns (default 0 disabled)")
+	flag.Func("c", "config file path (yaml)", orchardyml.Flag)
 
 	// Custom
 	flag.Func("add-system", "add a file to the sticky system prompt", func(s string) error {
