@@ -1,76 +1,78 @@
-# Tool Maker Manual: Orchard Toolbox Features
+# Toolbox Features Manual
 
-This manual is for script writers ("tool makers") who use the features in their toolbox tool scripts.
+This manual describes the available features for tool makers. These features are used to define requirements, modify arguments, and provide environment context for your toolbox tools.
 
-## Feature Overview
+## Overview
 
-Orchard supports a `Feature` system that allows scripts to declare special capabilities that are handled automatically by the engine. These are distinct from standard parameters and can be used to inject context, manage state, or handle complex behaviors without cluttering the LLM tool specification.
+Features are defined in a `foo:bar baz` format, where `foo` is the feature name and `bar baz` are the arguments.
 
-### How to Define Features
+## Supported Features
 
-Features are defined in the script header using a special comment format:
-`# Feature: <feature_name> [<args>]`
+### `path`
+Verifies that specific commands are present in the system's executable path.
+- **Argument Format**: Comma-separated list of commands (e.g., `ls,grep`).
+- **Effect**: Validation check. If any command is missing, the tool will fail to initialize.
 
-- **`feature_name`**: The unique identifier for the feature.
-- **`args`**: (Optional) Additional arguments associated with the feature.
+### `env`
+Verifies that specific environment variables are present before the tool runs.
+- **Argument Format**: Comma-separated list of environment variable names.
+- **Effect**: Validation check. If an environment variable is missing, the tool will fail to initialize.
 
-### Key Features
+### `database`
+Automatically injects the database path into the tool's arguments.
+- **Argument Format**: None required.
+- **Effect**: Appends `database` argument with the value from `orchardenv.DatabasePath()`.
 
-Based on the core implementation, the following features are currently recognized or intended for use:
+### `thread_id`
+Automatically injects the current thread ID into the tool's arguments.
+- **Argument Format**: None required.
+- **Effect**: Appends `thread_id` argument with the current context's thread ID.
 
-| Feature Name | Description | Behavior |
-| :--- | :--- | :--- |
-| `wait` | Wait for a background job to finish. | Requires a `job_id`. If `wait` args are provided, they are passed to the execution logic. |
-| `job_id` | Reference to a background job. | Used by the `wait` feature to determine which process to track. |
-| `database` | Inject the current database path. | Automatically populates the `database` argument with the path from `orchardenv`. |
-| `thread_id` | Inject the current conversation thread ID. | Automatically populates the `thread_id` argument from the `mllm` context. |
-| `bgdir` | Inject the background jobs directory. | Automatically populates the `bgdir` argument via `bgjobs`. |
-| `jobs_list` | Inject the current list of background jobs. | Automatically populates the `jobs_list` argument via `bgjobs`. |
+### `bgdir`
+Automatically calculates the background job directory based on the provided `job_id`.
+- **Argument Format**: None required (requires `job_id` parameter to be present in the tool call).
+- **Effect**: Appends `bgdir` argument containing the joined path of the background directory and the job's UUID.
 
-> **Note:** Features other than `wait` are typically hidden from the LLM tool specification. They are automatically populated by the engine during execution based on the current environment or context.
+### `jobs_list`
+Automatically injects the list of background jobs into the tool's arguments.
+- **Argument Format**: None required.
+- **Effect**: Appends `jobs_list` argument with the current list of background jobs.
 
-## Scripting Examples
+### `wait`
+Indicates that the tool should wait for a task to finish.
+- **Argument Format**: Optional boolean value.
+- **Requirement**: This feature requires the `job_id` parameter to be present.
+- **Effect**: If provided, the `wait` argument will be set to the specified value.
 
-### Basic Feature Usage (Wait for Job)
+## Usage Examples
 
-To use a feature that requires specific input from the LLM, define the feature and the necessary parameters.
-
+### Validating paths and environment variables
 ```bash
-#!/bin/bash
-# Description: Submit a long-running task to the background and wait for completion.
-# Param: prompt - The task description [string] [required]
-# Param: wait - Wait for task to finish [boolean] [required]
-# Param: job_id - job id uuid given by manager [string] [required]
-# Feature: wait
-# Feature: job_id
-
-# Logic to handle the submitted job_id and wait if "wait" is true
-# ...
+# Toolsmith configuration snippet
+features:
+  - path: docker,git
+  - env: PROJECT_ROOT,API_KEY
 ```
 
-### Contextual Features (Automatic Injection)
-
-If you need information like the `thread_id` or `database` path, simply declare the feature. The engine will inject these values so you don't have to pass them from the LLM.
-
+### Utilizing automatic context injection
 ```bash
-#!/bin/bash
-# Description: Query the database for information.
-# Param: query - The SQL query to execute [string] [required]
-# Feature: database
-# Feature: thread_id
-
-# Use $database and $thread_id in your script logic
-# Example: sqlite3 "$database" "SELECT * FROM tasks WHERE id = $thread_id"
+# The tool will automatically receive these arguments:
+# database: /path/to/db
+# thread_id: <current_thread_id>
+# jobs_list: [...]
+features:
+  - database
+  - thread_id
+  - jobs_list
 ```
 
-## Summary Table for Metadata
-
-Use the following prefixes to define your tool's metadata in bash scripts:
-
-| Prefix | Purpose | Example |
-| :--- | :--- | :--- |
-| `# Description:` | The description shown to the LLM. | `# Description: Search the web for news.` |
-| `# Param:` | Defines an input parameter. | `# Param: query - Search terms [string] [required]` |
-| `# Feature:` | Declares a special engine capability. | `# Feature: wait` |
+### Background jobs and waiting
+```bash
+# Used when interacting with background jobs
+features:
+  - wait
+  - bgdir
+  - job_id
+```
 
 *This document was generated by running `make genhelp`*
