@@ -6,15 +6,7 @@ package bashtooler
 import (
 	"bytes"
 	"context"
-	"errors"
-	"fmt"
-	"io"
-	"log"
-	"log/slog"
-	"net/http"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -94,81 +86,6 @@ func Debug() {
 
 var tty *os.File
 
-// RunBashScript runs a script (stdin reader) using and returns stdout as a string
-// caller must prefix args with /dev/stdin if script is stdin
-//
-// Non-zero exit will NOT return error, and instead added to output.
-func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (out string, ct string, err error) {
-	cmd := exec.CommandContext(ctx, bashExec, params.Args...)
-	cmd.Dir = params.WorkingDir
-	if stdinReal != nil {
-		stdinBuf := new(bytes.Buffer)
-		if _, err := io.Copy(stdinBuf, stdinReal); err != nil {
-			return "", "", stackerr.Errorf("reading stdin failed: %w", err)
-		}
-		if len(params.Args) > 0 && params.Args[0] == "/dev/stdin" {
-			if err := ValidateCommand(stdinBuf.String()); err != nil {
-				return "", "", stackerr.Errorf("command validation failed: %w", err)
-			}
-		}
-		cmd.Stdin = stdinBuf
-	}
-	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
-	}
-	var combinedbuf bytes.Buffer // both stderr+stdout
-	var output bytes.Buffer      // clean output (stdout only)
-	var combined io.Writer = &combinedbuf
-	cmd.Stderr = combined
-	cmd.Stdout = io.MultiWriter(combined, &output)
-	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
-
-	// run it
-
-	err = cmd.Run()
-	// non-zero is normal ('diff', for example)
-	if _, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
-		slog.Error("bashrunner", "err", err)
-		// not normal exec-related error, TODO: when does this hit
-		if combinedbuf.Len() == 0 {
-			combinedbuf.WriteString("(no output)")
-		}
-		err = errors.Join(err, fmt.Errorf("output: %s", combinedbuf.String()))
-		return strings.TrimSpace(combinedbuf.String()), "", err
-	}
-
-	// have exit code
-	exitcode := cmd.ProcessState.ExitCode()
-	if !params.RawOnly {
-		if strings.TrimSpace(output.String()) == "" {
-			output.WriteString("(no output)")
-		}
-	}
-
-	outputBytes := output.Bytes()
-	// have ct
-	ct = http.DetectContentType(outputBytes)
-	slog.Info("bash got ct", "ct", ct, "l", output.Len())
-	isImage := strings.HasPrefix(ct, "image/")
-	if params.NoCombinedStderr || isImage {
-		outputBytes = combinedbuf.Bytes()
-	}
-	var x string
-	if exitcode != 0 {
-		x = fmt.Sprintf("\nexit code: %d", exitcode)
-	}
-	if params.RawOnly || isImage {
-		x = "" // no extra for image
-	}
-	if ct == "application/octet-stream" {
-		ct = ""
-	}
-	if x != "" {
-		x = fmt.Sprintf("\n%s", x)
-	}
-	return string(outputBytes) + x, ct, nil
-}
-
 // DangerPattern holds a regex and its human-readable rejection reason.
 type DangerPattern struct {
 	regex  *regexp.Regexp
@@ -230,103 +147,8 @@ var (
 	EchoPython     = false
 	DisableScripts = os.Getenv("NO_SCRIPTS") != ""
 )
-var otoolsdir string
 
-// RunPyStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
-func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, string, error) {
-	args := params.Args
-	args = append([]string{"-"}, args...)
-	// otools/.venv/bin/python
-	const python3Executable = ".venv/bin/python3"
-	if otoolsdir == "" {
-		otoolsdir = os.Getenv("ORCHARD_TOOLS")
-	}
-	abs, err := os.Readlink(filepath.Join(otoolsdir, python3Executable))
-	if err != nil {
-		slog.Warn("uhoh ", "err", err)
-		return "", "", fmt.Errorf("finding python failed: %w", err)
-	}
-	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
-	}
-	cmd := exec.CommandContext(ctx, abs, args...)
-	var buf bytes.Buffer
-	if params.WorkingDir == "" {
-		params.WorkingDir = "."
-	}
-	var mw io.Writer = &buf
-	if EchoPython {
-		mw = io.MultiWriter(log.Writer(), &buf)
-	}
-	var out bytes.Buffer
-	output := io.MultiWriter(&out, mw)
-	cmd.Dir = params.WorkingDir
-	cmd.Stderr = mw
-	cmd.Stdout = output
-	cmd.Stdin = stdin
-	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
-	if err := cmd.Run(); err != nil {
-		//		wd, _ := os.Getwd()
-		if errors.Is(err, context.Canceled) {
-			return strings.TrimSpace(buf.String()) + " (canceled)", "", err
-		}
-		slog.Error(fmt.Sprintf("got err running cmd from %s: %s", params.WorkingDir, buf.String()))
-		err = errors.Join(err, fmt.Errorf("%s", buf.String()))
-		return strings.TrimSpace(buf.String()), "", err
-	}
-	if EchoPython {
-		println(buf.String())
-	}
-	ct := http.DetectContentType(out.Bytes())
-	if params.NoCombinedStderr || strings.HasPrefix(ct, "image/") {
-		return strings.TrimSpace(out.String()), ct, nil
-	}
-	return strings.TrimSpace(buf.String()), ct, nil
-}
-
-// RunLuaStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
-func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string, string, error) {
-	ct := ""
-	args := params.Args
-	args = append([]string{"-"}, args...)
-	// otools/.venv/bin/python
-	const luaExe = "lua"
-	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", ct, nil
-	}
-	cmd := exec.CommandContext(ctx, luaExe, args...)
-	var buf bytes.Buffer
-	if params.WorkingDir == "" {
-		params.WorkingDir = "."
-	}
-	var mw io.Writer = &buf
-	if EchoLua {
-		mw = io.MultiWriter(log.Writer(), &buf)
-	}
-	var out bytes.Buffer
-	output := io.MultiWriter(mw, &out)
-	cmd.Dir = params.WorkingDir
-	cmd.Stderr = mw
-	cmd.Stdout = output
-	cmd.Stdin = stdin
-	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
-	if err := cmd.Run(); err != nil {
-		//		wd, _ := os.Getwd()
-		if errors.Is(err, context.Canceled) {
-			return strings.TrimSpace(buf.String()) + " (canceled)", ct, err
-		}
-		slog.Error(fmt.Sprintf("got err running cmd from %s: %s", params.WorkingDir, buf.String()))
-		err = errors.Join(err, fmt.Errorf("%s", buf.String()))
-		return strings.TrimSpace(buf.String()), ct, err
-	}
-	if EchoLua {
-		println(buf.String())
-	}
-	ct = http.DetectContentType(out.Bytes())
-	if strings.HasPrefix(ct, "image/") {
-		return out.String(), ct, nil // no stderr
-	}
-	return strings.TrimSpace(buf.String()), ct, nil
-}
-
-var EchoLua = false
+var (
+	otoolsdir string
+	EchoLua   = false
+)
