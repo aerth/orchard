@@ -16,9 +16,6 @@ import (
 	"github.com/aerth/orchard/pkg/toolboxes"
 )
 
-// _ PromptFunc    = odefaults{}.PromptFunc
-// var _ GeneratorFunc = odefaults{}.Generator
-
 type odefaults struct{}
 
 func defaultIsSticky(v mllm.ChatMessage) bool {
@@ -225,10 +222,12 @@ func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.Chat
 	if runner == nil {
 		return nil, Errorf("%w", ErrNoRunner)
 	}
+
+	_ = toolboxes.Options.ToolDirEnv
+	// either a native tool or a dynamic tool script [toolboxes.StaticExecFuncFS.ExecV1]
 	slog.Debug("running tool", "name", call.Function.Name)
 
-	_ = toolboxes.ToolFunction{}
-	// either a native tool or a custom [toolboxes.Tool]
+	// this is [mllm.Tools.Run] (run exec by name),
 	out, err = runner.Run(runnerCtx, call.Function.Name, args)
 	if err != nil {
 		Slog().Error("tool run", "err", err, "name", call.Function.Name)

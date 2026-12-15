@@ -23,6 +23,7 @@ import (
 )
 
 var Options = struct {
+	// ToolDirEnv if true, load env from toolbox dir
 	ToolDirEnv bool
 }{
 	ToolDirEnv: true,
