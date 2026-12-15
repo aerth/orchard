@@ -51,55 +51,32 @@ func initSlog(w io.Writer, instanceID string) {
 	slog.SetLogLoggerLevel(slog.LevelWarn)
 }
 
-func main() {
-	currentDepth := orchardenv.Depth()
-	instanceID := fmt.Sprintf("%d:%s", currentDepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
-	logwriter = defaultStderr
+type parsedFlags struct {
+	eflag              string
+	cflag              string
+	outputOnly         bool
+	allowedToolNames   []string
+	customSystemPrompt string
+	dbflag             bool // in this program, its a bool
+	checkConfigOnly    bool // dry-run
+	sleepDur           time.Duration
+	genOnly            bool
+}
 
-	// add instance to slog
-	// add instance to tool call writer
-	{
-		mllm.Defaults.ToolCallFormatter = func(w io.Writer, rawMessage json.RawMessage) (err error) {
-			err = json.NewEncoder(w).Encode(map[string]any{"mllm_tool_call": rawMessage, "instance": instanceID})
-			if err != nil {
-				return err
-			}
-			// TODO: fflush again
-			return nil
-		}
-	}
+var ParsedFlags parsedFlags
 
-	if currentDepth >= 5 {
-		fmt.Println("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
-		os.Exit(1)
-	}
-	//
-	if err := orchardyml.Load(orchard.Custom.PostToolHookCommands); err != nil {
-		println(err.Error())
-		os.Exit(1)
-	}
-
-	wd, err := os.Getwd()
-	if err != nil {
-		mllm.Defaults.Thread = uuid.New()
-	} else {
-		mllm.Defaults.Thread = mllm.ThreadHasher(wd)
-	}
-	customSystemPrompt := ""
-	outputOnly := false
-	suffix := ""
-	dbflag := false
-	genOnly := false
-	envfile := os.Getenv("ORCHARD_ENV")
-	var checkConfigOnly bool
-	var allowedToolNames []string
-	sleepDur := time.Second * 2
+// Flags assigns to ParsedFlags
+//
+// These flags are ONLY for orchard-io SPECIFIC. Flags that are helpful for other commands should be in [orchard.Flags] or [orchard.ExtendedFlags]
+func Flags() {
+	ParsedFlags.eflag = os.Getenv("ORCHARD_ENV")
+	ParsedFlags.cflag = ""
 
 	mllm.Flags()
 	compression.Flags()
 	orchard.Flags(&sloglvl)
 
-	flag.BoolVar(&outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
+	flag.BoolVar(&ParsedFlags.outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
 	flag.BoolVar(&runmode.PrintBGDir, "print-bgdir", false, "print the background job directory and exit")
 	flag.BoolVar(&runmode.PrintModel, "print-model", false, "print the model name and exit")
 	flag.BoolVar(&runmode.PrintJobs, "print-jobs", false, "print the current jobs and exit")
@@ -107,36 +84,36 @@ func main() {
 	flag.Func("print-job-output", "print the output of a finished job", bs2(runmode.PrintJobOutput.UnmarshalText))
 	flag.Func("bgdir", "directory for background jobs, default: "+bgjobs.BGDir(), bgjobs.SetBgDir)
 	flag.StringVar(&runmode.WaitForBG, "wait-for-job", "", "wait for background jobs to finish, use 'all' or a uuid")
-	flag.StringVar(&envfile, "e", envfile, "use a different environment file instead of ~/.config/orchard/env")
+	flag.StringVar(&ParsedFlags.eflag, "e", ParsedFlags.eflag, "use a different environment file instead of ~/.config/orchard/env")
 	flag.StringVar(&writerConfig.ThinkPre, "think-pre", writerConfig.ThinkPre, "prefix for think output")
 	flag.StringVar(&writerConfig.ThinkPost, "think-post", writerConfig.ThinkPost, "postfix for think output")
 	//flag.StringVar(&customSystemPrompt, "system-prompt", customSystemPrompt, "same as '--system' flag")
-	flag.StringVar(&customSystemPrompt, "system", customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
-	flag.BoolVar(&checkConfigOnly, "check-config", checkConfigOnly, "check config/env and exit without action")
+	flag.StringVar(&ParsedFlags.customSystemPrompt, "system", ParsedFlags.customSystemPrompt, "for example, orchard-io -system 'explain this file, plaintext paragraph, no markdown' < README.md")
+	flag.BoolVar(&ParsedFlags.checkConfigOnly, "check-config", ParsedFlags.checkConfigOnly, "check config/env and exit without action")
 	flag.BoolFunc("dumb", "enable dumb mode, no tools, no loop", func(s string) error {
 		orchard.AllTools = nil
 		_ = os.Setenv("ORCHARD_TOOLS", "")
-		allowedToolNames = []string{"none"}
+		ParsedFlags.allowedToolNames = []string{"none"}
 		orchard.GetDefaults().LimitRounds = 1
 		_ = os.Setenv("NO_COLOR", "1")
 		return nil
 	})
 	flag.IntVar(&orchard.GetDefaults().PromptType, "mode", orchard.GetDefaults().PromptType, "if --mode 2 is used, default system prompt is not used.")
 	//
-	flag.DurationVar(&sleepDur, "toolslow", sleepDur, "sleep duration after tool response is created. set 0 to make quick. or 1s 2s 3s etc")
+	flag.DurationVar(&ParsedFlags.sleepDur, "toolslow", ParsedFlags.sleepDur, "sleep duration after tool response is created. set 0 to make quick. or 1s 2s 3s etc")
 	flag.StringVar(&userPrompt, "prompt", userPrompt, "prompt to use instead of reading stdin, may be a filepath if begins with / or ./ to read file")
-	flag.BoolVar(&genOnly, "generate", genOnly, "generate text completion from stdin, no tools, no loop, no think")
-	flag.BoolVar(&dbflag, "db", dbflag, "this program explicity requires this (boolean) '-db' flag before using $ORCHARD_DB sqlite database if env is set")
+	flag.BoolVar(&ParsedFlags.genOnly, "generate", ParsedFlags.genOnly, "generate text completion from stdin, no tools, no loop, no think")
+	flag.BoolVar(&ParsedFlags.dbflag, "db", ParsedFlags.dbflag, "this program explicity requires this (boolean) '-db' flag before using $ORCHARD_DB sqlite database if env is set")
 	flag.BoolVar(&mllm.Defaults.ThinkNewline, "think-newline", mllm.Defaults.ThinkNewline, "add newline after think. since this is auto with think-fd flag, use --think-newline=false *after* that flag in the command line to disable")
 
 	// flag funcs
 
 	addToolWhitelist := func(toolName string) error {
-		if slices.Contains(allowedToolNames, toolName) {
+		if slices.Contains(ParsedFlags.allowedToolNames, toolName) {
 			return nil
 		}
 		toolName = strings.ReplaceAll(toolName, ",", " ")
-		allowedToolNames = append(allowedToolNames, strings.Fields(toolName)...)
+		ParsedFlags.allowedToolNames = append(ParsedFlags.allowedToolNames, strings.Fields(toolName)...)
 		return nil
 	}
 	flag.Func("tool", "whitelist add one or comma/space-separated list of tools to be allowed. may be used multiple times.", addToolWhitelist)
@@ -259,7 +236,39 @@ func main() {
 		sloglvl.Set(slog.LevelWarn)
 		return nil
 	})
+}
+
+func main() {
+	currentDepth := orchardenv.Depth()
+	instanceID := fmt.Sprintf("%d:%s", currentDepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
+	logwriter = defaultStderr
+
+	// add instance to slog
+	// add instance to tool call writer
+	{
+		mllm.Defaults.ToolCallFormatter = func(w io.Writer, rawMessage json.RawMessage) (err error) {
+			err = json.NewEncoder(w).Encode(map[string]any{"mllm_tool_call": rawMessage, "instance": instanceID})
+			if err != nil {
+				return err
+			}
+			// TODO: fflush again
+			return nil
+		}
+	}
+
+	if currentDepth >= 5 {
+		fmt.Println("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
+		os.Exit(1)
+	}
+	//
+	if err := orchardyml.Load(orchard.Custom.PostToolHookCommands); err != nil {
+		println(err.Error())
+		os.Exit(1)
+	}
+	Flags()
 	flag.Parse()
+	outputOnly := ParsedFlags.outputOnly
+	envfile := ParsedFlags.eflag
 	if envfile == "" {
 		envfile = orchardenv.OrchardDir("env")
 	}
@@ -307,6 +316,15 @@ func main() {
 	// load the environment file
 	orchardenv.LoadEnv(envfile)
 
+	// get threadID
+	if mllm.Defaults.Thread == uuid.Nil() {
+		wd, err := os.Getwd()
+		if err != nil {
+			mllm.Defaults.Thread = uuid.New()
+		} else {
+			mllm.Defaults.Thread = mllm.ThreadHasher(wd)
+		}
+	}
 	// make config
 	ocfg := orchard.New()
 	if ocfg.UserName == "" {
@@ -317,11 +335,11 @@ func main() {
 
 	ocfg.PreTextHookEditP1 = compression.V1
 	ocfg.Toolbox = orchard.AllTools
-	if customSystemPrompt != "" {
+	if ParsedFlags.customSystemPrompt != "" {
 		if ocfg.PromptType == 0 {
 			ocfg.PromptType = 2
 		}
-		ocfg.PromptSuffix = customSystemPrompt
+		ocfg.PromptSuffix = ParsedFlags.customSystemPrompt
 	}
 
 	// prompt type
@@ -333,10 +351,11 @@ func main() {
 			ocfg.Prefix = " "
 		}
 	}
+	suffix := "" // TODO:
 	if suffix != "" {
 		ocfg.Suffix = suffix + "\n" + ocfg.Suffix
 	}
-	noTools := slices.Contains(allowedToolNames, "none")
+	noTools := slices.Contains(ParsedFlags.allowedToolNames, "none")
 	if otools := os.Getenv("ORCHARD_TOOLS"); otools != "" && !noTools {
 		box, err := toolboxes.NewToolboxFS(otools)
 		if err != nil {
@@ -346,9 +365,9 @@ func main() {
 		ocfg.Toolbox = box.AllTools()
 		ocfg.Toolbox = append(ocfg.Toolbox, orchard.AllTools...) // always bash tool here
 	}
-	if !noTools && len(allowedToolNames) != 0 {
+	if !noTools && len(ParsedFlags.allowedToolNames) != 0 {
 		ocfg.Toolbox = slices.DeleteFunc(ocfg.Toolbox, func(v mllm.Tool) bool {
-			return !slices.Contains(allowedToolNames, v.GetName())
+			return !slices.Contains(ParsedFlags.allowedToolNames, v.GetName())
 		})
 	}
 	if noTools {
@@ -356,7 +375,7 @@ func main() {
 		orchard.AllTools = nil
 		ocfg.E.Tools = nil
 	}
-	if err := main2(ocfg, dbflag, sleepDur, checkConfigOnly, genOnly); err != nil {
+	if err := main2(ocfg, ParsedFlags.dbflag, ParsedFlags.sleepDur, ParsedFlags.checkConfigOnly, ParsedFlags.genOnly); err != nil {
 		if !errors.Is(err, bgjobs.ErrFinishedOK) {
 			fmt.Println("Error:", err)
 			log.Fatalf("fatal: %+v", err)
