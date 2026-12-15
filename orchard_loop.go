@@ -54,9 +54,6 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 	if cfg.SystemPromptFunc != nil {
 		sfn = cfg.SystemPromptFunc
 	}
-	if cfg.E.Options != nil && cfg.E.Options.Debug > 0 {
-		Slog().Info("convo", "size", len(convo), "top", convo.Top())
-	}
 	var sprompt string // new sticky system prompt each turn
 	var err error
 
