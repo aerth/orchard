@@ -1,7 +1,6 @@
-// Package bashtooler for toolbox tools, converts a script into an Orchard Tool.
+// Package bashtooler for running scripts (bash/python/lua/javascript)
 //
-// The script must be either .bash or .py suffix and
-// after shebang, first lines must contain Description and optionally, Params.
+// Used by toolboxes package to run dynamic toolbox tools.
 package bashtooler
 
 import (
@@ -100,7 +99,8 @@ var tty *os.File
 //
 // Non-zero exit will NOT return error, and instead added to output.
 func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (out string, ct string, err error) {
-	var stdin io.Reader
+	cmd := exec.CommandContext(ctx, bashExec, params.Args...)
+	cmd.Dir = params.WorkingDir
 	if stdinReal != nil {
 		stdinBuf := new(bytes.Buffer)
 		if _, err := io.Copy(stdinBuf, stdinReal); err != nil {
@@ -111,72 +111,62 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 				return "", "", stackerr.Errorf("command validation failed: %w", err)
 			}
 		}
-		stdin = stdinBuf
+		cmd.Stdin = stdinBuf
 	}
 	if DisableScripts {
 		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
 	}
-	args := params.Args
-	cmd := exec.CommandContext(ctx, bashExec, args...)
 	var combinedbuf bytes.Buffer // both stderr+stdout
 	var output bytes.Buffer      // clean output (stdout only)
-	var combined io.Writer
-	if EchoBash { // live bash output (risky now with image tools)
-		if tty == nil {
-			f, err := os.OpenFile("/dev/tty", os.O_RDWR, 0)
-			if err != nil {
-				return "", "", stackerr.Errorf("opening /dev/tty failed: %w", err)
-			}
-			tty = f
-		}
-		combined = io.MultiWriter(tty, &combinedbuf)
-	} else {
-		combined = &combinedbuf
-	}
-	cmd.Dir = params.WorkingDir
+	var combined io.Writer = &combinedbuf
 	cmd.Stderr = combined
 	cmd.Stdout = io.MultiWriter(combined, &output)
-	cmd.Stdin = stdin // the actual script, or possibly a stdin buffer
 	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
-	if err := cmd.Run(); err != nil { // non-zero normal
-		// not normal
-		if _, ok := errors.AsType[*exec.ExitError](err); !ok {
-			if combinedbuf.Len() == 0 {
-				combinedbuf.WriteString("(no output)")
-			}
-			err = errors.Join(err, fmt.Errorf("output: %s", combinedbuf.String()))
-			return strings.TrimSpace(combinedbuf.String()), "", err
+
+	// run it
+
+	err = cmd.Run()
+	// non-zero is normal ('diff', for example)
+	if _, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
+		slog.Error("bashrunner", "err", err)
+		// not normal exec-related error, TODO: when does this hit
+		if combinedbuf.Len() == 0 {
+			combinedbuf.WriteString("(no output)")
+		}
+		err = errors.Join(err, fmt.Errorf("output: %s", combinedbuf.String()))
+		return strings.TrimSpace(combinedbuf.String()), "", err
+	}
+
+	// have exit code
+	exitcode := cmd.ProcessState.ExitCode()
+	if !params.RawOnly {
+		if strings.TrimSpace(output.String()) == "" {
+			output.WriteString("(no output)")
 		}
 	}
 
-	exitcode := cmd.ProcessState.ExitCode()
-	if !params.RawOnly {
-		if strings.TrimSpace(combinedbuf.String()) == "" {
-			combinedbuf.WriteString("(no output)")
-		}
+	outputBytes := output.Bytes()
+	// have ct
+	ct = http.DetectContentType(outputBytes)
+	slog.Info("bash got ct", "ct", ct, "l", output.Len())
+	isImage := strings.HasPrefix(ct, "image/")
+	if params.NoCombinedStderr || isImage {
+		outputBytes = combinedbuf.Bytes()
 	}
 	var x string
 	if exitcode != 0 {
 		x = fmt.Sprintf("\nexit code: %d", exitcode)
-		return strings.TrimSpace(combinedbuf.String() + x), "", nil
 	}
-	ct = http.DetectContentType(output.Bytes())
-	if params.RawOnly || strings.HasPrefix(ct, "image/") {
+	if params.RawOnly || isImage {
 		x = "" // no extra for image
 	}
 	if ct == "application/octet-stream" {
 		ct = ""
 	}
-	if strings.HasPrefix(ct, "image/") {
-		x = ""
-	}
 	if x != "" {
 		x = fmt.Sprintf("\n%s", x)
 	}
-	if params.NoCombinedStderr {
-		return strings.TrimSpace(output.String() + x), ct, nil
-	}
-	return strings.TrimSpace(combinedbuf.String() + x), ct, nil
+	return string(outputBytes) + x, ct, nil
 }
 
 // DangerPattern holds a regex and its human-readable rejection reason.
