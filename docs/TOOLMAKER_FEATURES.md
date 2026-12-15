@@ -1,76 +1,110 @@
-# Tool Maker Manual: Orchard Toolbox Features
+# Toolbox Tool Creation Manual
 
-This manual is for script writers ("tool makers") who use the features in their toolbox tool scripts.
+This manual provides instructions for developers ("tool makers") to create custom tools for Orchard. Orchard supports Bash, Python, Lua, and JS scripts.
 
-## Feature Overview
+## Project Structure
+Toolboxes are organized into directories. Each directory represents a toolbox.
+- Tools are placed in subdirectories within a toolbox directory.
+- A `.env` file in a toolbox folder (e.g., `web/.env`) will be used by all scripts in that specific toolbox.
+- A global `.env` file in the base toolbox directory (e.g., `./.env`) is used as a fallback.
 
-Orchard supports a `Feature` system that allows scripts to declare special capabilities that are handled automatically by the engine. These are distinct from standard parameters and can be used to inject context, manage state, or handle complex behaviors without cluttering the LLM tool specification.
+## Creating a Tool
+Create a script file with a supported extension (`.bash`, `.py`, `.lua`, `.js`). The tool name is derived from the filename.
 
-### How to Define Features
+### Metadata Specification
+Metadata can be defined in one of two ways:
 
-Features are defined in the script header using a special comment format:
-`# Feature: <feature_name> [<args>]`
+#### 1. Comment-based (Recommended)
+Add comments at the top of your script using the `#` prefix (or `--` for Lua). The parser looks for specific keys:
 
-- **`feature_name`**: The unique identifier for the feature.
-- **`args`**: (Optional) Additional arguments associated with the feature.
-
-### Key Features
-
-Based on the core implementation, the following features are currently recognized or intended for use:
-
-| Feature Name | Description | Behavior |
+| Key | Description | Example |
 | :--- | :--- | :--- |
-| `wait` | Wait for a background job to finish. | Requires a `job_id`. If `wait` args are provided, they are passed to the execution logic. |
-| `job_id` | Reference to a background job. | Used by the `wait` feature to determine which process to track. |
-| `database` | Inject the current database path. | Automatically populates the `database` argument with the path from `orchardenv`. |
-| `thread_id` | Inject the current conversation thread ID. | Automatically populates the `thread_id` argument from the `mllm` context. |
-| `bgdir` | Inject the background jobs directory. | Automatically populates the `bgdir` argument via `bgjobs`. |
-| `jobs_list` | Inject the current list of background jobs. | Automatically populates the `jobs_list` argument via `bgjobs`. |
+| `Description:` | A brief description of what the tool does. | `# Description: Search for a phrase in a file.` |
+| `Param:` | Defines an argument for the tool. | `# Param: query - The search term [string] [required]` |
+| `Feature:` | Adds special Orchard features. | `# Feature: env:API_KEY` |
 
-> **Note:** Features other than `wait` are typically hidden from the LLM tool specification. They are automatically populated by the engine during execution based on the current environment or context.
+**Parameter Syntax:**
+`# Param: name - description [type] [optional/required]`
 
-## Scripting Examples
+- **Types:** `string`, `integer`, `boolean`, `number`, `float`, `double`, `decimal`, `array`, `list`.
+- **Modifiers:** `[required]`, `[optional]`, `[hidden]`.
 
-### Basic Feature Usage (Wait for Job)
+#### 2. JSON Specification
+Create a file with the same name as your script but with a `.spec.json` extension (e.g., `grep.bash.spec.json`). The parser will use this instead of comments.
 
-To use a feature that requires specific input from the LLM, define the feature and the necessary parameters.
-
-```bash
-#!/bin/bash
-# Description: Submit a long-running task to the background and wait for completion.
-# Param: prompt - The task description [string] [required]
-# Param: wait - Wait for task to finish [boolean] [required]
-# Param: job_id - job id uuid given by manager [string] [required]
-# Feature: wait
-# Feature: job_id
-
-# Logic to handle the submitted job_id and wait if "wait" is true
-# ...
+```json
+{
+  "name": "grep",
+  "description": "Use grep to find line-numbers...",
+  "parameters": {
+    "type": "object",
+    "required": ["phrase"],
+    "properties": {
+      "phrase": {
+        "type": "string",
+        "description": "The text to search for"
+      },
+      "path": {
+        "type": "string",
+        "description": "Path to the file"
+      }
+    }
+  },
+  "features": []
+}
 ```
 
-### Contextual Features (Automatic Injection)
+## Advanced Features
+Use the `Feature:` tag to enable built-in functionality. These are often hidden from the LLM but injected into the script's execution environment.
 
-If you need information like the `thread_id` or `database` path, simply declare the feature. The engine will inject these values so you don't have to pass them from the LLM.
+| Feature | Usage | Description |
+| :--- | :--- | :--- |
+| `path` | `Feature: path:ls,grep` | Ensures specific commands are available in the path. |
+| `env` | `Feature: env:SECRET_KEY` | Validates that a specific environment variable is present. |
+| `job_id` | `Feature: job_id` | Automatically injects a unique `JOB_ID` into the environment. |
+| `wait` | `Feature: wait` | Determines if the agent should wait for completion. |
+| `database` | `Feature: database` | Injects the path to the Orchard database. |
+| `thread_id` | `Feature: thread_id` | Injects the current conversation thread ID. |
+| `bgdir` | `Feature: bgdir` | Injects a unique directory path for background jobs. |
+| `jobs_list` | `Feature: jobs_list` | Injects a list of current background jobs. |
 
+## Examples
+
+### Bash Tool (`grep.bash`)
 ```bash
 #!/bin/bash
-# Description: Query the database for information.
-# Param: query - The SQL query to execute [string] [required]
-# Feature: database
-# Feature: thread_id
+# Description: Use grep (ripgrep) to find line-numbers and filenames for keywords.
+# Param: phrase - The text to search for [string] [required]
+# Param: path - Path to the file (if omitted, all subdirectories) [string] [optional]
+# Param: case_insensitive - Add -i flag if we aren't sure about spelling. [boolean] [optional]
+# Feature: path:rg
 
-# Use $database and $thread_id in your script logic
-# Example: sqlite3 "$database" "SELECT * FROM tasks WHERE id = $thread_id"
+flags=(--line-number --word-regexp)
+if [[ "$3" == "true" ]]; then
+    flags+=("--ignore-case")
+fi
+rg "${flags[@]}" "${1}" "${2:-.}"
 ```
 
-## Summary Table for Metadata
+### Python Tool (`web_search.py`)
+```python
+# Description: Search the web for a given query.
+# Param: query - The search query [string] [required]
+# Feature: env:SEARCH_API_KEY
 
-Use the following prefixes to define your tool's metadata in bash scripts:
+import os
+import requests
 
-| Prefix | Purpose | Example |
-| :--- | :--- | :--- |
-| `# Description:` | The description shown to the LLM. | `# Description: Search the web for news.` |
-| `# Param:` | Defines an input parameter. | `# Param: query - Search terms [string] [required]` |
-| `# Feature:` | Declares a special engine capability. | `# Feature: wait` |
+def run():
+    query = sys.argv[1]
+    api_key = os.getenv("SEARCH_API_KEY")
+    # ... logic to search web ...
+    print(f"Results for {query}")
+```
+
+## Tool Execution Details
+- **Environment Variables:** Orchard prefixes arguments with `TOOLARG_`. For example, if you define a parameter `query`, it will be available in your script as `TOOLARG_QUERY`.
+- **Standard Streams:** Both `stdout` and `stderr` are captured and combined into the tool's output message.
+- **Input Files:** If a parameter is a `string` and is the last positional argument, Orchard may create a temporary file and pass `INPUT_FILE` as an environment variable to handle large inputs.
 
 *This document was generated by running `make genhelp`*

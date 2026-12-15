@@ -78,7 +78,7 @@ var _ SystemPromptFunc = funcConfig{}.SystemPromptFunc
 */
 
 func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMessages, cmd string) (mllm.ChatMessages, error) {
-	slog.Info("running post-tool hook", "cmd", cmd)
+	slog.Debug("running post-tool hook", "cmd", cmd)
 	// make a fake run_bash tool call
 	call := mllm.Call[map[string]any]{
 		ID:    "call_gm0bbxs7", // TODO: make new ID? seems to work..
@@ -112,7 +112,7 @@ func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMe
 		hooktoolenv = append(hooktoolenv, "TOOL_NAME="+toolname, "TOOL_ARGS="+toolargs) // TODO: more env
 	}
 	// run the command in bash
-	bashout, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
+	bashout, _, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
 		bashtooler.RunParams{
 			WorkingDir: ".",
 			Args:       []string{"/dev/stdin"},

@@ -285,23 +285,27 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	var outputMessage string
 
 	ext := filepath.Ext(pyFilePath)
-	mllm.Slog().Info("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
+	mllm.Slog().Debug("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
+	var ct string
 	switch ext {
 	case ".py":
-		outputMessage, err = bashtooler.RunPy(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+		outputMessage, ct, err = bashtooler.RunPy(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".lua":
-		outputMessage, err = bashtooler.RunLua(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+		outputMessage, ct, err = bashtooler.RunLua(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".bash":
-		outputMessage, err = bashtooler.RunBash(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+		outputMessage, ct, err = bashtooler.RunBash(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".js":
 		panic("soon")
 	default:
-		outputMessage, err = bashtooler.RunExecutable(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+		outputMessage, ct, err = bashtooler.RunExecutable(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	}
 	if err != nil {
 		outputMessage += fmt.Sprintf("Error running tool script %q: %+v", shortish(pyFilePath), err)
 	}
-	outputMessage = strings.TrimPrefix(outputMessage, "/dev/stdin: ") // TODO:
+	outputMessage = strings.TrimPrefix(outputMessage, "/dev/stdin: ") // TODO: some errors show /dev/stdin because that is the name of the input file
+	if strings.HasPrefix(ct, "image/") {                              // raw image tool
+		return mllm.ToolOut{I: [][]byte{[]byte(outputMessage)}}, nil
+	}
 	return outputMessage, nil
 }
 

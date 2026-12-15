@@ -1,12 +1,8 @@
 SHELL := /bin/bash
 PREFIX ?= ${HOME}
 
-# PKGS for test suite, (occasionally needs to be updated)
-PKGS=./cmd/orchard-io ./cmd/orchard-lite ./pkg/bashtooler \
-	 ./pkg/bgjobs ./pkg/builtintools ./pkg/compression ./pkg/orchardenv \
-	 ./pkg/orchardyml ./pkg/orderedmap ./pkg/rege ./pkg/systemprompts \
-	 ./pkg/toolboxes ./pkg/visions ./pkg/yoke
-
+# PKGS for test suite, (occasionally needs to be updated) echo $(go list ./... | sed 's@github.com\/aerth\/orchard@\.@g' | grep -v liborchard)
+PKGS=./cmd/orchard-io ./cmd/orchard-lite ./pkg/bashtooler ./pkg/bgjobs ./pkg/builtintools ./pkg/compression ./pkg/orchardenv ./pkg/orchardyml ./pkg/orderedmap ./pkg/rege ./pkg/socommon ./pkg/systemprompts ./pkg/toolboxes ./pkg/visions ./pkg/yoke ./prompts
 version := $(shell git describe --tags --always --dirty)
 commit := $(shell git rev-parse --short HEAD)
 LDBUILDFLAGS := -ldflags "-X main.version=${version} -X main.buildtime=$(shell date -u +%Y-%m-%dT%H:%M:%SZ) -X main.commit=${commit}"

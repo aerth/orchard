@@ -6,13 +6,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"slices"
 	"strings"
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard/pkg/builtintools"
+	"github.com/aerth/orchard/pkg/orchardyml"
+	"github.com/aerth/orchard/pkg/socommon"
 )
 
 // AllTools helper is not used by orchard package, but may be used in main.
@@ -89,13 +90,11 @@ func ExtendedFlags() {
 			}
 			id := mllm.ThreadHasher(curwd)
 			{ // peek --thread flag
-				i := slices.IndexFunc(os.Args, func(argv string) bool {
-					return argv == "-thread" || argv == "--thread"
-				})
-				if i >= 0 {
-					parsed, err := uuid.Parse(os.Args[i+1]) // TODO: should not panic? flag parse?
+				got, ok := socommon.PeekFlag("-thread")
+				if ok {
+					parsed, err := uuid.Parse(got)
 					if err != nil {
-						return Errorf("parsing arg %d: %v", i+1, err)
+						return Errorf("parsing arg: %w", err)
 					}
 					id = parsed
 
@@ -131,13 +130,11 @@ func ExtendedFlags() {
 			}
 			oldID := mllm.ThreadHasher(curwd)
 			{ // peek --thread flag
-				i := slices.IndexFunc(os.Args, func(argv string) bool {
-					return argv == "-thread" || argv == "--thread"
-				})
-				if i >= 0 {
-					id, err := uuid.Parse(os.Args[i+1]) // TODO: should not panic? flag parse?
+				got, ok := socommon.PeekFlag("-thread")
+				if ok {
+					id, err := uuid.Parse(got) // TODO: should not panic? flag parse?
 					if err != nil {
-						return Errorf("parsing arg %d: %v", i+1, err)
+						return Errorf("parsing arg: %v", err)
 					}
 					oldID = id
 
@@ -196,6 +193,7 @@ func Flags(sloglvl *slog.LevelVar) {
 	flag.IntVar(&defaults.LimitHistory, "limit-history", defaults.LimitHistory, "limit history (convo) given to llm")
 	flag.IntVar(&defaults.LimitRounds, "limit-rounds", defaults.LimitRounds, "limit rounds (turns) in the loop (-1 infinite)")
 	flag.DurationVar(&sleepBetween, "slow", sleepBetween, "sleep between turns (default 0 disabled)")
+	flag.Func("c", "config file path (yaml)", orchardyml.Flag)
 
 	// Custom
 	flag.Func("add-system", "add a file to the sticky system prompt", func(s string) error {

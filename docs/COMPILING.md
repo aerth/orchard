@@ -1,107 +1,57 @@
-# Compiling `./cmd/orchard-io`
+# Compiling the `orchard-io` Program
 
-## Prerequisites
-
-- Go 1.27.4+
-- `gcc` (optional, for CGO/sqlite support)
-- Git (optional, for the Docker workflow)
-
-The module is `github.com/aerth/orchard`. A Go workspace file (`go.dev.work`) is present with a replace directive for `github.com/aerth/mostly => ../mostly`.
+This manual provides instructions for compiling the `orchard-io` program from source, including Makefile usage, SQLite requirements, Docker integration, and embedded files.
 
 ## Using the Makefile
 
-The project Makefile is at `./Makefile`.
+The project uses a `Makefile` to manage the build process. You can use the following commands:
 
-**Build the binary:**
+- **Build the project:**
+  Run the `build` target to compile the project. It builds all components in `./cmd/...` and `./cmd/liborchard`, and then produces the `bin/` directory.
+  ```bash
+  make build
+  ```
+
+- **Install the binary:**
+  The `install` target installs the `orchard-io` binary into the `bin` directory of your specified `PREFIX` (defaults to home directory).
+  ```bash
+  make install
+  ```
+
+- **Clean the build directory:**
+  Remove the `bin` directory.
+  ```bash
+  make clean
+  ```
+
+## SQLite and CGO
+
+The program supports optional usage of SQLite. When required, you must ensure `CGO_ENABLED` is set. This is typically necessary for features involving database interactions or when building `liborchard.so`.
+
+To enable CGO support during compilation, use:
 ```bash
-make build
-```
-This runs `go build -v -o bin/ ./cmd/...`, producing `bin/orchard-io` among other binaries.
-
-**Install:**
-```bash
-make install
-```
-Installs `bin/orchard-io` to `${PREFIX}/bin/orchard-io` (default `${HOME}/bin/orchard-io`).
-
-**Run after building:**
-```bash
-make run
-```
-
-**Clean:**
-```bash
-make clean
-```
-Removes the `bin/` directory.
-
-**Full (clean + build + testc):**
-```bash
-make all
-```
-
-**Other Makefile targets:** `test`, `lint`, `lintfix`, `testc`, `docker`, `genhelp`.
-
-## SQLite / CGO
-
-SQLite persistence is optional and controlled by CGO.
-
-Two build-tagged files in `./cmd/orchard-io/` provide `opendb` / `closedb`:
-
-- `main_cgo.go` — build tag `cgo`: opens SQLite via `gorm.io/driver/sqlite` and `gorm.io/gorm`. Requires `CGO_ENABLED=1` and `gcc`.
-- `main_nocgo.go` — build tag `!cgo`: `opendb` returns `nil` and logs "This build has no CGO/sqlite, persistence is disabled".
-
-**Enable SQLite (default builds):**
-```bash
-CGO_ENABLED=1 go build -o bin/orchard-io ./cmd/orchard-io
-```
-
-**Disable SQLite (no CGO):**
-```bash
-CGO_ENABLED=0 go build -o bin/orchard-io ./cmd/orchard-io
-```
-
-The `-db` boolean flag must be passed at runtime to use the `$ORCHARD_DB` SQLite database:
-```bash
-ORCHARD_DB=/path/to/foo.db bin/orchard-io -db <<<"your prompt"
+CGO_ENABLED=1 make build
 ```
 
 ## Docker
 
-The `Dockerfile` is at `./Dockerfile`:
+The project supports containerized builds and execution via Docker.
 
-```dockerfile
-FROM debian:trixie-slim
-RUN apt update && apt upgrade -y && apt install -y bash bat gum curl wget
-RUN useradd username
-USER 1000:1000
-COPY ./tmp/otools /home/username/src/otools
-COPY ./bin/orchard-io /bin/
-WORKDIR /src
-ENTRYPOINT ["/bin/orchard-io"]
-```
+- **Build and run in Docker:**
+  The `docker` target handles pulling the `orchard-tools` repository, building the Docker image, and running a test container.
+  ```bash
+  make docker
+  ```
+  *Note: This requires a `.config/orchard/env` file for the test run.*
 
-**Build via Makefile:**
-```bash
-make docker
-```
-This clones `https://github.com/aerth/orchard-tools` into `tmp/otools` (or pulls if present), then runs `docker build --network=host -t orchard .`.
+## Embedded Files
 
-The Dockerfile expects `./tmp/otools` and `./bin/orchard-io` to exist before building, so run `make build` first.
+The following files are embedded into the application via `go:embed`, which is important for understanding the runtime behavior when compiling from source:
 
-## Embedded Files (via `//go:embed`)
-
-Found in `./prompts/prompts.go`:
-
-| Directive | Variable | Purpose |
-|-----------|----------|---------|
-| `//go:embed role.bashguard.txt` | `bashguard string` | Bash guard role prompt |
-| `//go:embed role.compactor.txt` | `compactor string` | Compactor role prompt |
-| `//go:embed system.v1.md` | `system string` | System prompt v1 |
-| `//go:embed *.md *.txt` | `FS embed.FS` | Embedded filesystem of all `.md` and `.txt` files in `prompts/` |
-
-The `prompts/` directory contains: `prompts.go`, `role.bashguard.txt`, `role.compactor.txt`, `system.v1.md`.
-
-Note: `./pkg/compactor/compactor_test.go` contains `//nogo:embed test.convo.big.json` (a negated/non-standard directive, not an actual `go:embed`).
+- `role.bashguard.txt`
+- `role.compactor.txt`
+- `system.v1.md`
+- `*.md *.txt` (within `prompts/prompts.go`)
+- `test.convo.big.json` (within `pkg/compression/compressor_test.go`)
 
 *This document was generated by running `make genhelp`*

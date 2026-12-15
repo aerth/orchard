@@ -74,7 +74,7 @@ func main() {
 		os.Exit(1)
 	}
 	//
-	if err := orchardyml.Load(); err != nil {
+	if err := orchardyml.Load(orchard.Custom.PostToolHookCommands); err != nil {
 		println(err.Error())
 		os.Exit(1)
 	}
@@ -260,6 +260,9 @@ func main() {
 		return nil
 	})
 	flag.Parse()
+	if envfile == "" {
+		envfile = orchardenv.OrchardDir("env")
+	}
 
 	if logwriter == nil {
 		if w, err := getWriter("6"); err == nil {
