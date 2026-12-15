@@ -106,7 +106,11 @@ type Hooks struct {
 	// Deprecated: not stable interface, use at your own risk
 	SystemPromptFunc func(int, systemprompts.StateConfig, systemprompts.PromptPackage) (string, error)
 
-	PreTextHook func() error // UI hook (for example, insert new pending message to switch [mllm.StreamHandler] to)
+	// PreRound hook for sleeping or printing nround, MUST NOT modify convo length
+	PreRound func(ctx context.Context, cfg *Config, nround int, convo mllm.ChatMessages) error
+
+	// UI hook (for example, insert new pending message to switch [mllm.StreamHandler] to)
+	PreTextHook func() error
 
 	// Edit full Convo Hook EXPERIMENTAL (for example, compaction/compression)
 	PreTextHookEditP1 func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error)
@@ -178,6 +182,22 @@ func (cfg *Config) Normalized() error {
 	return nil
 }
 
+func defaultPreround(ctx context.Context, cfg *Config, nround int, convo mllm.ChatMessages) error {
+	if nround != 0 && sleepBetween != 0 {
+		Slog().Debug("sleep", "dur", sleepBetween.String(), "round", nround, "roles", convo.Roles(), "at", len(convo))
+		select {
+		case <-time.After(sleepBetween):
+			// ok
+		case <-ctx.Done():
+			if cfg.FinishHook != nil {
+				cfg.FinishHook(convo)
+			}
+			return context.Cause(ctx)
+		}
+	}
+	return nil
+}
+
 // runConvo runs the main orchard loop, using cfg [Config.Normalized] until a final message (one with no tool calls) is generated.
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
@@ -194,23 +214,18 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	}
 	if len(cfg.Toolbox) != 0 {
 		cfg.E.Tools = cfg.Toolbox.ToJSON()
+	} else {
+		cfg.E.Tools = nil
 	}
 	var err error
 	Slog().Debug("starting orchard loop", "max", cfg.LimitRounds, "max_history", cfg.LimitHistory, "think", cfg.Think, "at", len(convo))
 	t1 := time.Now()
+	if cfg.PreRound == nil {
+		cfg.PreRound = defaultPreround
+	}
 	for nround := 0; cfg.LimitRounds < 0 || nround <= cfg.LimitRounds; nround++ {
-		// sleep
-		if nround != 0 && sleepBetween != 0 {
-			Slog().Debug("sleep", "dur", sleepBetween.String(), "round", nround, "roles", convo.Roles(), "at", len(convo))
-			select {
-			case <-time.After(sleepBetween):
-				// ok
-			case <-ctx.Done():
-				if cfg.FinishHook != nil {
-					cfg.FinishHook(convo)
-				}
-				return context.Cause(ctx)
-			}
+		if err := cfg.PreRound(ctx, &cfg, nround, convo); err != nil {
+			return Errorf("%w", err)
 		}
 		// generate
 		Slog().Debug("generating", "round", nround, "roles", convo.Roles(), "at", len(convo), "since", time.Since(t1).String())
