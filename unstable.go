@@ -127,7 +127,7 @@ func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMe
 		Slog().Debug("toolhook no output ✅")
 		return convo, nil // minify
 	}
-	// add assistant-tool combo for parser
+	// post-toolhook add assistant-tool combo for parser
 	js, _ := json.Marshal(string(call.Function.Arguments))
 	call.Function.Arguments = js // double-encode args for /v1/ endpoint
 	callstring := call.ToJSON()

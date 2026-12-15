@@ -590,10 +590,7 @@ func (t *ToolboxManager) Exec(ctx context.Context, caller mllm.Message, callInde
 	}
 	t.Toolbox = toolbox
 	x := "Toolbox opened. " + toolbox.DescribeOpened()
-	return mllm.ChatMessages{
-		*call.ReplyTool(x).ToChatMessage(""),
-	}, nil
-	//return RepairedToolCallIDs(ctx, call, mllm.ChatMessages{*mllm.NewChatMessage("tool", "Toolbox opened. "+toolbox.DescribeOpened())}), nil
+	return mllm.ChatMessages{*call.ReplyTool(x).ToChatMessage("")}, nil // we dont know From and cant assume here (TODO: use ctx)
 }
 
 func RepairedToolCallIDs(ctxWithVal context.Context, call Call, msgs mllm.ChatMessages) mllm.ChatMessages {

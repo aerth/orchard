@@ -337,7 +337,7 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 			if testing.Testing() {
 				time.Sleep(time.Second)
 			}
-			toolout := mllm.ReplyTool(call, out)
+			toolout := mllm.ReplyTool(call, out.(string)) // keepExec gives string
 			compressionConvo = append(compressionConvo, *toolout.ToChatMessage(CompressorName))
 			if fn := cfg.NonTextHook; fn != nil {
 				err = fn(toolout)
