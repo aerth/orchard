@@ -14,7 +14,8 @@ import (
 // AttachImages scans text and adds images based on bracketed image path pattern
 //
 // Example: "No, the button is still weird looking. [/path/to/screenshot.png] see?"
-func AttachImages(v string, m *mllm.Message) error {
+func AttachImages(m *mllm.Message) error {
+	v := m.Content
 	paths := rege.FindImagePaths(v)
 	if len(paths) == 0 {
 		// handle raw image input stdin

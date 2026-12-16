@@ -277,7 +277,9 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		}
 	}
 	if checkEmpty && strings.TrimSpace(convo.Top().Content) == "" {
-		return Errorf("Input prompt is empty, did you forget to supply a prompt?")
+		if generateFlag || len(convo.Top().Images) == 0 {
+			return Errorf("Input prompt is empty, did you forget to supply a prompt?")
+		}
 	}
 
 	if generateFlag {
@@ -327,7 +329,7 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 			return nil, fmt.Errorf("db flag but no db env: %q", os.Getenv("ORCHARD_DB"))
 		}
 		//	slog.Debug("single message", "prompt", x.Content)
-		if err := visions.AttachImages(x.Content, &x.Message); err != nil {
+		if err := visions.AttachImages(&x.Message); err != nil {
 			slog.Warn("could not attach image", "err", err)
 		}
 		return mllm.ChatMessages{x}, nil
@@ -350,7 +352,7 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 	if err := client.DB.Create(ctx, &x); err != nil {
 		return nil, err
 	}
-	if err := visions.AttachImages(x.Content, &x.Message); err != nil {
+	if err := visions.AttachImages(&x.Message); err != nil {
 		slog.Warn("could not attach image", "err", err)
 	}
 	return append(a, x), nil
