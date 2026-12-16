@@ -22,7 +22,7 @@ func AttachImages(m *mllm.Message) error {
 		if ct := http.DetectContentType([]byte(m.Content)); strings.HasPrefix(ct, "image/") {
 			slog.Debug("detected image", "content_type", ct, "size", len(m.Content))
 			b := []byte(m.Content)
-			m.Content = attached
+			m.Content = attached // must clear or reset
 			m.Images = append(m.Images, b)
 		}
 		//	slog.Debug("no images found")

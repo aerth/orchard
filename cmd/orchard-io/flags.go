@@ -17,15 +17,16 @@ import (
 )
 
 type parsedFlags struct {
-	eflag              string
-	cflag              string
-	outputOnly         bool
-	allowedToolNames   []string
-	customSystemPrompt string
-	dbflag             bool // in this program, its a bool
-	checkConfigOnly    bool // dry-run
-	sleepDur           time.Duration
-	genOnly            bool
+	eflag                 string
+	cflag                 string
+	outputOnly            bool
+	allowedToolNames      []string
+	customSystemPrompt    string
+	dbflag                bool // in this program, its a bool
+	checkConfigOnly       bool // dry-run
+	sleepDur              time.Duration
+	genOnly               bool
+	promptPre, promptPost string
 }
 
 var ParsedFlags parsedFlags
@@ -48,6 +49,8 @@ func Flags() {
 	flag.BoolVar(&runmode.PrintPrompt, "print-system", runmode.PrintPrompt, "print the request and exit before performing it")
 	flag.Func("print-job-output", "print the output of a finished job", bs2(runmode.PrintJobOutput.UnmarshalText))
 	flag.Func("bgdir", "directory for background jobs, default: "+bgjobs.BGDir(), bgjobs.SetBgDir)
+	flag.StringVar(&ParsedFlags.promptPre, "prompt-pre", ParsedFlags.promptPre, "prefix for stdin prompt")
+	flag.StringVar(&ParsedFlags.promptPost, "prompt-post", ParsedFlags.promptPost, "suffix for stdin prompt")
 	flag.StringVar(&runmode.WaitForBG, "wait-for-job", "", "wait for background jobs to finish, use 'all' or a uuid")
 	flag.StringVar(&ParsedFlags.eflag, "e", ParsedFlags.eflag, "use a different environment file instead of ~/.config/orchard/env")
 	flag.StringVar(&writerConfig.ThinkPre, "think-pre", writerConfig.ThinkPre, "prefix for think output")

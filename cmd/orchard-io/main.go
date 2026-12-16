@@ -355,7 +355,25 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 	if err := visions.AttachImages(&x.Message); err != nil {
 		slog.Warn("could not attach image", "err", err)
 	}
+	// after image attach, use --prompt-prefix and --prompt-prefix flags
+	if ParsedFlags.promptPre != "" {
+		if x.Content != "" {
+			x.Content = ParsedFlags.promptPre + " " + x.Content
+		} else {
+			x.Content = ParsedFlags.promptPre + x.Content
+		}
+	}
+	if ParsedFlags.promptPost != "" {
+		if x.Content != "" {
+			x.Content += " "
+		}
+		x.Content = x.Content + ParsedFlags.promptPost
+	}
 	return append(a, x), nil
+}
+
+func joinSpace(a ...string) string {
+	return filepath.Join(a...)
 }
 
 func closeDB2(db *gorm.DB) {
