@@ -287,6 +287,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 
 	ext := filepath.Ext(pyFilePath)
 	mllm.Slog().Debug("toolbox tool script running", "file", filepath.Base(pyFilePath), "args", execArgs, "ext", ext)
+	var stderr string
 	var ct string
 	switch ext {
 	case ".py":
@@ -294,18 +295,21 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	case ".lua":
 		outputMessage, ct, err = bashtooler.RunLua(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".bash":
-		outputMessage, ct, err = bashtooler.RunBash(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+		outputMessage, stderr, ct, err = bashtooler.RunBash(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".js", ".ts":
 		panic("soon")
 	default:
-		outputMessage, ct, err = bashtooler.RunExecutable(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
+		outputMessage, stderr, ct, err = bashtooler.RunExecutable(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	}
 	if err != nil {
 		outputMessage += fmt.Sprintf("Error running tool script %q: %+v", shortish(pyFilePath), err)
 	}
 	outputMessage = strings.TrimPrefix(outputMessage, "/dev/stdin: ") // TODO: some errors show /dev/stdin because that is the name of the input file
 	if strings.HasPrefix(ct, "image/") {                              // raw image tool
-		return &mllm.ToolOut{S: "Image attached", I: [][]byte{[]byte(outputMessage)}}, nil
+		if stderr == "" {
+			stderr = "(Image attached)"
+		}
+		return &mllm.ToolOut{S: stderr, I: [][]byte{[]byte(outputMessage)}}, nil
 	}
 	return outputMessage, nil
 }
