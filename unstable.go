@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"math/rand"
 	"slices"
 	"strings"
 	"uuid"
@@ -80,12 +81,13 @@ var _ SystemPromptFunc = funcConfig{}.SystemPromptFunc
 func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMessages, cmd string) (mllm.ChatMessages, error) {
 	slog.Debug("running post-tool hook", "cmd", cmd)
 	// make a fake run_bash tool call
+	callID := fmt.Sprintf("call_%08x", rand.Intn(0x1000000))
 	call := mllm.Call[map[string]any]{
-		ID:    "call_gm0bbxs7", // TODO: make new ID? seems to work..
+		ID:    callID,
 		Index: 0,
 		Type:  "function",
 		Function: mllm.Function[map[string]any]{
-			Name: builtintools.BashToolName,
+			Name: builtintools.BashToolName, // TODO: this will confuse agent if run_bash tool is not really available
 			Arguments: map[string]any{
 				"cmdline": cmd,
 			},
@@ -111,7 +113,7 @@ func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMe
 		toolargs := string(realcall.Function.Arguments)
 		hooktoolenv = append(hooktoolenv, "TOOL_NAME="+toolname, "TOOL_ARGS="+toolargs) // TODO: more env
 	}
-	// run the command in bash
+	// run the post-tool hook command in bash
 	bashout, _, err := bashtooler.RunBashScript(ctx, bytes.NewReader([]byte(cmd)),
 		bashtooler.RunParams{
 			WorkingDir: ".",
@@ -131,6 +133,8 @@ func (odefaults) PostToolHook(ctx context.Context, cfg Config, convo mllm.ChatMe
 	js, _ := json.Marshal(string(call.Function.Arguments))
 	call.Function.Arguments = js // double-encode args for /v1/ endpoint
 	callstring := call.ToJSON()
+
+	// TODO: here change to user role if no run_bash tool
 	convo = append(convo,
 		*mllm.Message{Role: "assistant", ToolCalls: []json.RawMessage{callstring}}.
 			ToThreadMessage("auto", cfg.E.ThreadID),
