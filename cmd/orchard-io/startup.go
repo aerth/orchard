@@ -9,6 +9,7 @@ import (
 	"log"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"uuid"
@@ -125,7 +126,10 @@ func main() {
 	}
 
 	// load the environment file
-	orchardenv.LoadEnv(envfile)
+	if err := orchardenv.LoadEnv(envfile); err != nil {
+		fmt.Println("Error loading environment file:", filepath.Base(envfile))
+		log.Fatalln("Fatal:", err.Error())
+	}
 
 	// get threadID
 	if mllm.Defaults.Thread == uuid.Nil() {
