@@ -13,7 +13,7 @@ func TestBashRunner(t *testing.T) {
 	t.Run("should-simple-echo", func(t *testing.T) {
 		ctx := t.Context()
 		cmdline := "echo hello world"
-		want, ct, err := bashtooler.RunBashScript(ctx, strings.NewReader(cmdline), bashtooler.RunParams{})
+		want, _, ct, err := bashtooler.RunBashScript(ctx, strings.NewReader(cmdline), bashtooler.RunParams{})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +29,7 @@ func TestBashRunner(t *testing.T) {
 		ctx := t.Context()
 		// cat [image.png] should return image/png
 		cmdline := fmt.Sprintf("cat %s", path)
-		_, ct, err := bashtooler.RunBashScript(ctx, strings.NewReader(cmdline), bashtooler.RunParams{
+		_, _, ct, err := bashtooler.RunBashScript(ctx, strings.NewReader(cmdline), bashtooler.RunParams{
 			// NoCombinedStderr: true,
 			// RawOnly:          true,
 			WorkingDir: ".",

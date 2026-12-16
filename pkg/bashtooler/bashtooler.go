@@ -19,7 +19,7 @@ func Init(newcleanenv func() []string) {
 	NewCleanEnviron = newcleanenv
 }
 
-func RunExecutable(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, error) {
+func RunExecutable(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, string, error) {
 	return RunBashScript(ctx, bytes.NewReader([]byte(filename+` "${@}"`)),
 		RunParams{
 			WorkingDir: wd,
@@ -28,10 +28,10 @@ func RunExecutable(ctx context.Context, wd string, environ []string, readFile fu
 		})
 }
 
-func RunBash(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, error) {
+func RunBash(ctx context.Context, wd string, environ []string, readFile func(string) ([]byte, error), filename string, args ...string) (string, string, string, error) {
 	b, err := readFile(filename)
 	if err != nil {
-		return "", "", err
+		return "", "", "", err
 	}
 	stdin := bytes.NewReader(b)
 	return RunBashScript(ctx, stdin,

@@ -21,29 +21,31 @@ import (
 // caller must prefix args with /dev/stdin if script is stdin
 //
 // Non-zero exit will NOT return error, and instead added to output.
-func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (out string, ct string, err error) {
+//
+// altout is stderr if stdout is an image
+func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (out string, altout, ct string, err error) {
 	cmd := exec.CommandContext(ctx, bashExec, params.Args...)
 	cmd.Dir = params.WorkingDir
 	if stdinReal != nil {
 		stdinBuf := new(bytes.Buffer)
 		if _, err := io.Copy(stdinBuf, stdinReal); err != nil {
-			return "", "", stackerr.Errorf("reading stdin failed: %w", err)
+			return "", "", "", stackerr.Errorf("reading stdin failed: %w", err)
 		}
 		if len(params.Args) > 0 && params.Args[0] == "/dev/stdin" {
 			if err := ValidateCommand(stdinBuf.String()); err != nil {
-				return "", "", stackerr.Errorf("command validation failed: %w", err)
+				return "", "", "", stackerr.Errorf("command validation failed: %w", err)
 			}
 		}
 		cmd.Stdin = stdinBuf
 	}
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
+		return "The toolcall was parsed and would have ran, but is currently disabled.", "", "", nil
 	}
 	var combinedbuf bytes.Buffer // both stderr+stdout
-	var output bytes.Buffer      // clean output (stdout only)
-	var combined io.Writer = &combinedbuf
-	cmd.Stderr = combined
-	cmd.Stdout = io.MultiWriter(combined, &output)
+	var stdout bytes.Buffer      // clean output (stdout only)
+	var stderr bytes.Buffer      // clean stderr (for if stdout is image)
+	cmd.Stderr = io.MultiWriter(&combinedbuf, &stderr)
+	cmd.Stdout = io.MultiWriter(&combinedbuf, &stdout)
 	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
 
 	// run it
@@ -57,19 +59,20 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 			combinedbuf.WriteString("(no output)")
 		}
 		err = errors.Join(err, fmt.Errorf("output: %s", combinedbuf.String()))
-		return strings.TrimSpace(combinedbuf.String()), "", err
+		return strings.TrimSpace(combinedbuf.String()), "", "", err
 	}
 
 	// have exit code
 	exitcode := cmd.ProcessState.ExitCode()
+	outputBytes := stdout.Bytes()
 	if !params.RawOnly {
-		if strings.TrimSpace(output.String()) == "" {
-			output.WriteString("(no output)")
+		if strings.TrimSpace(string(outputBytes)) == "" {
+			stdout.WriteString("(no output)")
 		}
 	}
 
-	outputBytes := output.Bytes()
-	if len(outputBytes) != 0 {
+	emptyOutput := len(bytes.TrimSpace(outputBytes)) == 0
+	if !emptyOutput {
 		// have ct
 		ct = http.DetectContentType(outputBytes)
 		if ct == "application/octet-stream" {
@@ -77,15 +80,19 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 		}
 	}
 	if ct != "" {
-		slog.Info("bash got ct", "ct", ct, "l", output.Len())
+		slog.Info("bash got ct", "ct", ct, "l", stdout.Len())
 	}
 	isImage := strings.HasPrefix(ct, "image/")
 	if !params.NoCombinedStderr && !isImage {
 		outputBytes = combinedbuf.Bytes()
+	} else if emptyOutput {
+		slog.Warn("separate outputs but stdout was empty")
+		outputBytes = combinedbuf.Bytes()
+
 	}
 	var x string
 	if exitcode != 0 {
-		x = fmt.Sprintf("\nexit code: %d", exitcode)
+		fmt.Fprintf(&stderr, "\nexit code: %d", exitcode)
 	}
 	if params.RawOnly || isImage {
 		x = "" // no extra for image
@@ -93,7 +100,7 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	if x != "" {
 		x = fmt.Sprintf("\n%s", x)
 	}
-	return string(outputBytes) + x, ct, nil
+	return string(outputBytes) + x, stderr.String(), ct, nil
 }
 
 // RunPyStdin runs a script (stdin reader) using a specific venv python path and returns stdout as a string
