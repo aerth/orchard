@@ -295,7 +295,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 		outputMessage, ct, err = bashtooler.RunLua(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
 	case ".bash":
 		outputMessage, ct, err = bashtooler.RunBash(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
-	case ".js":
+	case ".js", ".ts":
 		panic("soon")
 	default:
 		outputMessage, ct, err = bashtooler.RunExecutable(ctx, ".", eenv, s.readFile, pyFilePath, execArgs...)
@@ -305,7 +305,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 	}
 	outputMessage = strings.TrimPrefix(outputMessage, "/dev/stdin: ") // TODO: some errors show /dev/stdin because that is the name of the input file
 	if strings.HasPrefix(ct, "image/") {                              // raw image tool
-		return mllm.ToolOut{I: [][]byte{[]byte(outputMessage)}}, nil
+		return &mllm.ToolOut{S: "Image attached", I: [][]byte{[]byte(outputMessage)}}, nil
 	}
 	return outputMessage, nil
 }

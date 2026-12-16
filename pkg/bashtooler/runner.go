@@ -69,11 +69,18 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	}
 
 	outputBytes := output.Bytes()
-	// have ct
-	ct = http.DetectContentType(outputBytes)
-	slog.Info("bash got ct", "ct", ct, "l", output.Len())
+	if len(outputBytes) != 0 {
+		// have ct
+		ct = http.DetectContentType(outputBytes)
+		if ct == "application/octet-stream" {
+			ct = ""
+		}
+	}
+	if ct != "" {
+		slog.Info("bash got ct", "ct", ct, "l", output.Len())
+	}
 	isImage := strings.HasPrefix(ct, "image/")
-	if params.NoCombinedStderr || isImage {
+	if !params.NoCombinedStderr && !isImage {
 		outputBytes = combinedbuf.Bytes()
 	}
 	var x string
@@ -82,9 +89,6 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	}
 	if params.RawOnly || isImage {
 		x = "" // no extra for image
-	}
-	if ct == "application/octet-stream" {
-		ct = ""
 	}
 	if x != "" {
 		x = fmt.Sprintf("\n%s", x)
@@ -139,7 +143,7 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 	}
 	ct := http.DetectContentType(out.Bytes())
 	if params.NoCombinedStderr || strings.HasPrefix(ct, "image/") {
-		return strings.TrimSpace(out.String()), ct, nil
+		return out.String(), ct, nil
 	}
 	return strings.TrimSpace(buf.String()), ct, nil
 }
