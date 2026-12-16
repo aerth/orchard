@@ -2,12 +2,12 @@ package orchardenv
 
 import (
 	"errors"
-	"log"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/aerth/mostly/godotenv"
+	"github.com/aerth/mostly/stackerr"
 )
 
 // OrchardDir returns the path to the orchard directory
@@ -31,19 +31,20 @@ func OrchardDir(paths ...string) string {
 // If path is absolute, or path exists, is used.
 // If no path separator and no file extension, use ~/.config/orchard/env.{word}
 // If no path separator, and extension/dot,  use ~/.config/orchard/{word}
-func LoadEnv(envFile string) {
+func LoadEnv(envFile string) error {
 	envFilePath, err := getEnvFilePath(envFile)
 	if err != nil {
-		log.Fatalf("%+v", err)
+		return stackerr.Errorf("%w", err)
 	}
 	if strings.TrimSpace(envFilePath) == "" {
-		return
+		return nil
 	}
-	if err := godotenv.Load(envFile); err != nil {
+	if err := godotenv.Load(envFilePath); err != nil {
 		if envFile != "" || !errors.Is(err, os.ErrNotExist) {
-			log.Fatalf("Error loading env (%q) : %+v", envFile, err)
+			return stackerr.Errorf("loading env (%q) : %+v", envFile, err)
 		}
 	}
+	return nil
 }
 
 func getEnvFilePath(envFile string) (path string, err error) {
@@ -51,6 +52,7 @@ func getEnvFilePath(envFile string) (path string, err error) {
 	if envFile == "none" { // '-e none' flag or ORCHARD_ENV=none shell
 		return
 	}
+	word := envFile
 	isCustom := envFile != ""
 	if envFile == "" {
 		envFile = filepath.Join(OrchardDir(), basename) // default
@@ -65,13 +67,13 @@ func getEnvFilePath(envFile string) (path string, err error) {
 	}
 	if !strings.Contains(envFile, ".") {
 		// is env.foo
-		envFile = filepath.Join(OrchardDir(), basename+"."+envFile)
+		envFile = filepath.Join(OrchardDir(), basename+"."+word)
 	} else {
 		// is .env or foo.env
 		envFile = filepath.Join(OrchardDir(), envFile)
 	}
 	if _, err := os.Stat(envFile); err != nil {
-		return "", err
+		return "", stackerr.Errorf("%w", err)
 	}
 	return envFile, nil
 }
