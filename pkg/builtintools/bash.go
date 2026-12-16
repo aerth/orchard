@@ -117,7 +117,7 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 	cmd.Stderr = &out
 	cmd.Env = pathenv
 	// show guard replies in single log line
-	slog.Warn("running bash", "cmdline", cmdline, "guard_replies", guardreplies)
+	slog.Info("running bash", "cmdline", cmdline, "guard_replies", guardreplies)
 	err := cmd.Run()
 	if err != nil {
 		return out.String() + "\nError: " + err.Error(), nil

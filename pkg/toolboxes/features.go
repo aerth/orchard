@@ -156,7 +156,9 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, fea
 		// handled elsewhere
 	case "bgdir":
 		jobID := uuid.MustParse(must(strconv.Unquote(string(argsmap["job_id"])))) // TODO: simplify
-		argsmap["bgdir"] = JSON(filepath.Join(bgjobs.BGDir(), jobID.String()))
+		jobdir := filepath.Join(bgjobs.BGDir(), jobID.String())
+		argsmap["bgdir"] = JSON(jobdir)
+		_ = os.MkdirAll(jobdir, 0o700)
 	case "jobs_list":
 		argsmap["jobs_list"] = JSON(bgjobs.ListJobs())
 	case "wait":

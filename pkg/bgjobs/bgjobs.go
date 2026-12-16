@@ -197,6 +197,10 @@ type reportArgs struct {
 var bgdir = "tmp/orchard/bg"
 
 func SetBgDir(s string) error {
+	if s == "" {
+		slog.Warn("ignoring empty --bgdir")
+		s = bgdir
+	}
 	if err := os.MkdirAll(s, 0o755); err != nil {
 		return stackerr.Errorf("%w", err)
 	}
@@ -240,4 +244,68 @@ func WithJobID(ctx context.Context, jobID uuid.UUID) context.Context {
 func CtxJobID(ctx context.Context) (uuid.UUID, bool) {
 	v, ok := ctx.Value(ctxkJobID).(uuid.UUID)
 	return v, ok
+}
+
+func WaitForJobs(ctx context.Context, j string) error {
+	knownJobs := ListJobsFS()
+	wantJobs := knownJobs
+	// list jobs that other orchard instance has
+	if j != "all" {
+		jobID, err := uuid.Parse(j)
+		if err != nil {
+			fmt.Printf("invalid job id: %q\n", j)
+			fmt.Println("Known jobs:", wantJobs)
+			return stackerr.Errorf("job id is not a valid uuid: %w", err)
+		}
+		wantJobs = []uuid.UUID{jobID}
+	}
+	bgdir := BGDir()
+
+	for _, jobID := range wantJobs {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		var createTime time.Time
+		jobdir := filepath.Join(bgdir, jobID.String())
+		if st, err := os.Stat(jobdir); err == nil && st != nil {
+			createTime = st.ModTime()
+		}
+
+		startedFile := filepath.Join(jobdir, "started.txt")
+		outputFile := filepath.Join(jobdir, "output.json")
+		jobLogFile := filepath.Join(jobdir, "worklog.json")
+		t1 := time.Now()
+		for i := 0; ; i++ {
+			var isStarted, isFinished bool
+			if _, err := os.Stat(startedFile); err == nil {
+				isStarted = true
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return stackerr.Errorf("error checking if job is started: %w", err)
+			}
+			if _, err := os.Stat(outputFile); err == nil {
+				isFinished = true
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return stackerr.Errorf("error checking if job is finished: %w", err)
+			}
+			if !isStarted && !isFinished && time.Since(createTime) > time.Minute {
+				fmt.Println("Warning: Job was created but not started or finished.", jobID)
+				continue
+			}
+
+			switch {
+			case isStarted:
+				time.Sleep(time.Second * 2)
+				if i%10 == 0 {
+					slog.Info("still waiting for job to start", "job", jobID.String(), "since", time.Since(t1).String())
+				}
+			case isFinished:
+				fmt.Println("Job is finished. Detailed log is in", jobLogFile)
+				fmt.Println("Job output is in", outputFile)
+				return nil
+			}
+
+		}
+	}
+	fmt.Println("Done waiting.", wantJobs, len(wantJobs))
+	return nil
 }

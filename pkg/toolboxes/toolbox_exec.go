@@ -263,6 +263,23 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 			execArgs = append(execArgs, fmt.Sprint(val))
 		}
 	}
+
+envs:
+	for k, v := range argsmap {
+		w := fmt.Sprintf("%s%s", toolargenvprefix, strings.ToUpper(k))
+		for i := range eenv0 {
+			if strings.HasPrefix(eenv0[i], w+"=") {
+				continue envs
+			}
+		}
+		var val any
+		if err := json.Unmarshal(v, &val); err != nil {
+			slog.Error("couldnt unmarshal json", "err", err)
+			continue envs
+		}
+		eenv0 = append(eenv0, fmt.Sprintf("%s=%s", w, fmt.Sprint(val)))
+	}
+
 	var inputfilename string
 	pyFilePath := s.pyFilePath
 	if inputFileContents != "" { // for when inputs are too big NOTE: disabled and never happens for now.
@@ -283,6 +300,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 		eenv = append(eenv, "INPUT_FILE="+inputfilename)
 	}
 	eenv = append(eenv, eenv0...) // add feature envs
+	eenv = append(eenv, "ORCHARD_DEPTH="+fmt.Sprint(orchardenv.Depth()+1))
 	var outputMessage string
 
 	ext := filepath.Ext(pyFilePath)

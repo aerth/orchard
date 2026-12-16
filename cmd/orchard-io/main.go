@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -221,54 +220,22 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 
 	case runmode.PrintJobOutput != uuid.Nil():
 		jobID := runmode.PrintJobOutput
-		bgdir := filepath.Join(bgjobs.BGDir(), jobID.String())
-		startedFile := filepath.Join(bgdir, "started.txt")
-		if _, err := os.Stat(startedFile); err == nil {
-			fmt.Println("job is still running, try tail log file if it exists in:", bgdir)
-			return nil
+		if err := printJobOuput(ctx, jobID); err != nil {
+			return err
 		}
-		output, err := os.ReadFile(filepath.Join(bgdir, "output.txt"))
-		if err != nil {
-			fmt.Println("Error: job is no longer running, but no output was found.")
-			fmt.Println("try tail log file if it exists in:", bgdir)
-		}
-		fmt.Println(string(output))
 		return nil
 	case runmode.PrintJobs:
 		_ = json.NewEncoder(os.Stdout).Encode(bgjobs.ListJobsFS())
 		return nil
 	case runmode.PrintPrompt:
+		// for printPrompt we add hook function and run until it hits
 		client.PreTextHookEditP2 = func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error) {
 			fmt.Println(convo[0].Content)
 			return nil, bgjobs.ErrFinishedOK
 		}
 	// proceed
 	case runmode.WaitForBG != "":
-		// list jobs that other orchard instance has
-		if runmode.WaitForBG == "all" {
-			return fmt.Errorf("wait for all jobs is not implemented yet")
-		}
-		jobID, err := uuid.Parse(runmode.WaitForBG)
-		if err != nil {
-			return err
-		}
-		bgdir := bgjobs.BGDir()
-		startedFile := filepath.Join(bgdir, jobID.String(), "started.txt")
-		t1 := time.Now()
-		for i := 0; ; i++ {
-			if _, err := os.Stat(startedFile); err != nil {
-				if !errors.Is(err, os.ErrNotExist) {
-					slog.Error("stat startedFile", "err", err)
-				}
-				break
-			}
-			time.Sleep(time.Second * 2)
-			if i%10 == 0 {
-				slog.Info("still waiting for job to start", "job", jobID.String(), "since", time.Since(t1).String())
-			}
-
-		}
-		return nil
+		return bgjobs.WaitForJobs(ctx, runmode.WaitForBG)
 	}
 	if !checkConfigOnly {
 		convo, err = readMessageStdin(ctx, &client)
@@ -386,4 +353,20 @@ func closeDB2(db *gorm.DB) {
 	} else {
 		slog.Info("closed db nicely")
 	}
+}
+
+func printJobOuput(ctx context.Context, jobID uuid.UUID) error {
+	bgdir := filepath.Join(bgjobs.BGDir(), jobID.String())
+	startedFile := filepath.Join(bgdir, "started.txt")
+	if _, err := os.Stat(startedFile); err == nil {
+		fmt.Println("job is still running, try tail log file if it exists in:", bgdir)
+		return nil
+	}
+	output, err := os.ReadFile(filepath.Join(bgdir, "output.txt"))
+	if err != nil {
+		fmt.Println("Error: job is no longer running, but no output was found.")
+		fmt.Println("try tail log file if it exists in:", bgdir)
+	}
+	fmt.Println(string(output))
+	return nil
 }
