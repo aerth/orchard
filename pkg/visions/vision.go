@@ -2,7 +2,9 @@ package visions
 
 import (
 	"log/slog"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/aerth/mostly/mllm"
@@ -15,11 +17,20 @@ import (
 func AttachImages(v string, m *mllm.Message) error {
 	paths := rege.FindImagePaths(v)
 	if len(paths) == 0 {
+		// handle raw image input stdin
+		if ct := http.DetectContentType([]byte(m.Content)); strings.HasPrefix(ct, "image/") {
+			slog.Debug("detected image", "content_type", ct, "size", len(m.Content))
+			b := []byte(m.Content)
+			m.Content = attached
+			m.Images = append(m.Images, b)
+		}
 		//	slog.Debug("no images found")
 		return nil
 	}
 	return AttachImagesPaths(paths, m)
 }
+
+var attached = "" // can set with -X flag
 
 func AttachImagesPaths(paths []string, m *mllm.Message) error {
 	for _, v := range paths {
