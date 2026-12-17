@@ -231,9 +231,9 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		// for printPrompt we add hook function and run until it hits
 		client.PreTextHookEditP2 = func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error) {
 			fmt.Println(convo[0].Content)
-			return nil, bgjobs.ErrFinishedOK
+			return nil, bgjobs.ErrFinishedOK // break generation after printing system-prompt
 		}
-	// proceed
+		// print-prompt needs to proceed to just before text generation
 	case runmode.WaitForBG != "":
 		return bgjobs.WaitForJobs(ctx, runmode.WaitForBG)
 	}
@@ -243,10 +243,13 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 			return err
 		}
 	}
-	if checkEmpty && strings.TrimSpace(convo.Top().Content) == "" {
+	if !checkConfigOnly && checkEmpty && strings.TrimSpace(convo.Top().Content) == "" {
 		if generateFlag || len(convo.Top().Images) == 0 {
 			return Errorf("Input prompt is empty, did you forget to supply a prompt?")
 		}
+	}
+	if checkConfigOnly {
+		return client.E.ValidateConfig(false)
 	}
 
 	if generateFlag {
@@ -339,10 +342,6 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 	return append(a, x), nil
 }
 
-func joinSpace(a ...string) string {
-	return filepath.Join(a...)
-}
-
 func closeDB2(db *gorm.DB) {
 	s, err := db.DB()
 	if s != nil {
@@ -355,7 +354,7 @@ func closeDB2(db *gorm.DB) {
 	}
 }
 
-func printJobOuput(ctx context.Context, jobID uuid.UUID) error {
+func printJobOuput(_ context.Context, jobID uuid.UUID) error {
 	bgdir := filepath.Join(bgjobs.BGDir(), jobID.String())
 	startedFile := filepath.Join(bgdir, "started.txt")
 	if _, err := os.Stat(startedFile); err == nil {
