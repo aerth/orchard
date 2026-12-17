@@ -428,7 +428,11 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 	// make the spec for this tool
 	var specjs json.RawMessage
 	{
-		smalp := OrchParamsWrapper{Required: requiredParamNames, Properties: params.ToMap().Without(features.NamesForWithout()...), Type: "object"}
+		smalp := OrchParamsWrapper{
+			Type:       "object",
+			Required:   requiredParamNames,
+			Properties: params.ToMap(), //			Without(features.NamesForWithout()...),
+		}
 		spec := ToolFunction{Name: toolName, Description: description, Parameters: smalp}
 		specjs, _ = json.Marshal(spec)
 	}
