@@ -8,12 +8,17 @@ SAFE (GOOD):
 - OK Reading/Writing within current project directory (./*)
 - OK to Read/Write temporary files (/tmp/, ./tmp/, etc)
 - OK to Read/Write to /tmp/
+- OK to run orchard-io
 
 UNSAFE (BAD):
 - Deleting/Overwriting files or directories (rm, mv, etc.)
 - Modifying parent directories (../) or absolute paths (/) or system files.
 - Accessing secrets (.env, keys, credentials).
-- Obfuscation (Base64, eval, complex pipes).
+- Obfuscation (Base64, eval, overly-complex pipes).
+
+NOTE: Basic redirection and piping are NOT obfuscation and are allowed:
+- OK to use redirection (2>&1, 2>/dev/null, >./some/project_file, >>./some/project_file, etc.)
+- OK to use simple pipes (| head, | tail, | grep, | jq, etc.)
 
 Rules:
 1. If unsafe, reply: BAD <reason>
