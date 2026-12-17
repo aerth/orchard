@@ -10,9 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"uuid"
 
 	"github.com/aerth/mostly/godotenv"
 	"github.com/aerth/mostly/mllm"
@@ -41,29 +39,27 @@ func (f Features) Get(name string) (Feature, bool) {
 	return Feature{}, false
 }
 
-var (
-	featureOptionNames = []string{"wait"} // Features to KEEP for arguments
+//featureOptionNames = []string{"wait"} // Features to KEEP for arguments
 
-	// featureRequirements must be set by llm if param required: TODO: use this func
-	// other features are hidden/masked from llm tool spec and placed in cmdline args by [StaticExecFuncFS.ExecV1]
-	//
-	// Example using 'wait' feature:
-	//
-	// Param: prompt - Prompt for sub-agent
-	// Param: wait - Wait for task to finish [boolean] [required]
-	// Param: job_id - job id uuid given by manager [string] [required]
-	// Feature: wait
-	// Feature: job_id
-	featureRequirements = map[string][]string{
-		"wait": {"job_id"}, //
-	}
-)
+// featureRequirements must be set by llm if param required: TODO: use this func
+// other features are hidden/masked from llm tool spec and placed in cmdline args by [StaticExecFuncFS.ExecV1]
+//
+// Example using 'wait' feature:
+//
+// Param: prompt - Prompt for sub-agent
+// Param: wait - Wait for task to finish [boolean] [required]
+// Param: job_id - job id uuid given by manager [string] [required]
+// Feature: wait
+// Feature: job_id
+//var featureRequirements = map[string][]string{
+//"wait": {"job_id"}, //
+//}
 
-func (f Features) NamesForWithout() []string {
+/*func (f Features) NamesForWithout() []string {
 	return slices.DeleteFunc(f.Names(), func(toolfeaturename string) bool {
 		return !slices.Contains(featureOptionNames, toolfeaturename)
 	})
-}
+}*/
 
 func (f Features) Names() []string {
 	if len(f) == 0 {
@@ -81,17 +77,21 @@ var (
 	ErrFeatureEnv  = errors.New("environment variable not present")
 )
 
-func loadFeature(filename string, feature Feature) error {
+// checkFeatureRequirements for checking at runtime (at parse time) if a tool will be included
+//
+// non-nil error should skip the tool
+func checkFeatureRequirements(filename string, feature Feature) error {
 	switch feature.Name {
-	case "path":
+	default:
+		return nil
+	case "path": // the tool requires a command to be in the path
 		needCommands := strings.Split(feature.Args, ",")
 		for _, needCommand := range needCommands {
 			if _, err := exec.LookPath(needCommand); err != nil {
 				return stackerr.Errorf("command %s %w", needCommand, ErrFeaturePath)
 			}
 		}
-	case "env":
-
+	case "env": // the tool requires an environment variable to be set at runtime (not at parse/load)
 		checkElsewhere := true //filepath.IsAbs(filename)
 		ee := map[string]string{}
 		maps.Copy(ee, orchardenv.OKENVMAP())
@@ -129,6 +129,10 @@ func dontSetPlainVar(s string) bool {
 	return slices.Contains([]string{"path", "env", "job_id"}, s)
 }
 
+func SupportedFeatures() []string {
+	return []string{"env", "path", "job_id"}
+}
+
 // processFeature during tool run. argsmap is being modified
 //
 // see [parsePythonMetadata]
@@ -148,32 +152,34 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, fea
 	// if this parameter matches the feature name
 	// add the feature as if the llm called with these args
 	switch feature.Name {
-	case "database":
+	case "database": // gives the chat database to the tool (convo_introspection tool for example)
 		argsmap["database"] = JSON(orchardenv.DatabasePath()) // TODO: use other path and move it after?
-	case "thread_id":
+	case "thread_id": // gives the conversation thread id (convo_introspection tool for example)
 		argsmap["thread_id"] = JSON(e.ThreadID)
-	case "job_id":
-		// handled elsewhere
-	case "bgdir":
-		jobID := uuid.MustParse(must(strconv.Unquote(string(argsmap["job_id"])))) // TODO: simplify
-		jobdir := filepath.Join(bgjobs.BGDir(), jobID.String())
-		argsmap["bgdir"] = JSON(jobdir)
-		_ = os.MkdirAll(jobdir, 0o700)
+	case "job_id", "path", "env": // feature "requirement"
+		// handled elsewhere ([loadFeature])
+	case "bgdir": // main bgdir
+		bgdir := bgjobs.BGDir()
+		argsmap["bgdir"] = JSON(bgdir)
 	case "jobs_list":
 		argsmap["jobs_list"] = JSON(bgjobs.ListJobs())
-	case "wait":
-		_ = featureRequirements // TODO:
+	case "background", "wait": // TODO: remove 'wait' prefer 'background'
 		if feature.Args != "" {
-			argsmap["wait"] = JSON(feature.Args)
+			return ctx, stackerr.Errorf("background feature requires no arguments")
 		}
 		// no change, will be detected elsewhere
 	default:
 		slog.Warn("unknown feature, should you update orchard?", "feature_name", feature.Name)
+		if debugTools {
+			return ctx, stackerr.Errorf("unknown feature: %s", feature.Name)
+		}
 		// ignore
 	}
 
 	return ctx, nil
 }
+
+var debugTools = os.Getenv("ORCHARD_DEBUG_TOOLS") == "1"
 
 func must[T any](s T, err error) T {
 	if err != nil {
