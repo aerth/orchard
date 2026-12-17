@@ -50,9 +50,18 @@ func initSlog(w io.Writer, instanceID string) {
 	slog.SetLogLoggerLevel(slog.LevelWarn)
 }
 
+var instanceID string
+
+func InstanceID() string {
+	if instanceID == "" {
+		panic("early")
+	}
+	return instanceID
+}
+
 func main() {
 	currentDepth := orchardenv.Depth()
-	instanceID := fmt.Sprintf("%d:%s", currentDepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
+	instanceID = fmt.Sprintf("%d:%s", currentDepth, uuid.New().String()[:4]) // e.g. "instance":"1:7ea5"
 	logwriter = defaultStderr
 
 	// add instance to slog
@@ -79,6 +88,23 @@ func main() {
 	}
 	Flags()
 	flag.Parse()
+
+	ocfg, err := setup1()
+	if err != nil {
+		fmt.Println("Error while initializing orchard:", err.Error())
+	}
+	if err := main2(ocfg, ParsedFlags.dbflag, ParsedFlags.sleepDur, ParsedFlags.checkConfigOnly, ParsedFlags.genOnly); err != nil {
+		if !errors.Is(err, bgjobs.ErrFinishedOK) {
+			fmt.Println("Error:", err)
+			log.Fatalf("fatal: %+v", err)
+		}
+	}
+}
+
+func setup1() (ocfg orchard.Config, err error) {
+	//
+	// POST FLAG
+	//
 	outputOnly := ParsedFlags.outputOnly
 	envfile := ParsedFlags.eflag
 	if envfile == "" {
@@ -90,7 +116,7 @@ func main() {
 			logwriter = w
 			// dedicated slog writer stream 6
 			if err := json.NewEncoder(w).Encode(map[string]any{"orchard": version, "instance": instanceID}); err != nil {
-				log.Fatal(err)
+				return orchard.Config{}, Errorf("%w", err)
 			}
 		}
 	}
@@ -102,17 +128,16 @@ func main() {
 		os.Exit(1)
 	}
 
-	// POST FLAG
-
 	if outputOnly {
 		writerConfig.ThinkWriter = io.Discard
 		writerConfig.ToolWriter = io.Discard
 		writerConfig.UsageWriter = io.Discard
 	}
 	if err := initializeWriterConfig(&writerConfig); err != nil {
-		log.Fatalf("%+v", err)
+		return ocfg, Errorf("initializing writer config: %w", err)
 	}
 
+	// allow '\n' to be used in --think-pre and --think-post from shell
 	writerConfig.ThinkPre = strings.ReplaceAll(writerConfig.ThinkPre, "\\n", "\n")
 	writerConfig.ThinkPost = strings.ReplaceAll(writerConfig.ThinkPost, "\\n", "\n")
 	// colorize think
@@ -122,13 +147,13 @@ func main() {
 		mllm.Defaults.ThinkNewline = false
 	}
 	if err := testWriters(writerConfig); err != nil {
-		log.Fatalf("oops: %+v", err)
+		return ocfg, Errorf("stream writer test failed, refusing to proceed: %w", err)
 	}
 
 	// load the environment file
 	if err := orchardenv.LoadEnv(envfile); err != nil {
 		fmt.Println("Error loading environment file:", filepath.Base(envfile))
-		log.Fatalln("Fatal:", err.Error())
+		return ocfg, Errorf("env file load failed: %w", err)
 	}
 
 	// get threadID
@@ -141,7 +166,7 @@ func main() {
 		}
 	}
 	// make config
-	ocfg := orchard.New()
+	ocfg = orchard.New()
 	if ocfg.UserName == "" {
 		ocfg.UserName = "Bob"
 	}
@@ -190,12 +215,7 @@ func main() {
 		orchard.AllTools = nil
 		ocfg.E.Tools = nil
 	}
-	if err := main2(ocfg, ParsedFlags.dbflag, ParsedFlags.sleepDur, ParsedFlags.checkConfigOnly, ParsedFlags.genOnly); err != nil {
-		if !errors.Is(err, bgjobs.ErrFinishedOK) {
-			fmt.Println("Error:", err)
-			log.Fatalf("fatal: %+v", err)
-		}
-	}
+	return ocfg, nil
 }
 
 func bs2(fn func(b []byte) error) func(string) error {
