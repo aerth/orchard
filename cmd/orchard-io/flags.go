@@ -164,9 +164,9 @@ func Flags() {
 		writerConfig.UsageWriter = w
 		return nil
 	})
-	flag.BoolFunc("think-plain", "same as --think-pre \"\" --think-post \"\"", func(s string) error {
-		mllm.Defaults.ThinkPre = ""
-		mllm.Defaults.ThinkPost = ""
+	flag.BoolFunc("think-plain", "same as --think-pre \"\" --think-post \"\", for stream redirection", func(s string) error {
+		writerConfig.ThinkPre = ""
+		writerConfig.ThinkPost = ""
 		return nil
 	})
 	flag.BoolFunc("no-tools", "same as --tool none", func(s string) error {
