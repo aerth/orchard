@@ -260,6 +260,9 @@ func WaitForJobs(ctx context.Context, j string) error {
 		wantJobs = []uuid.UUID{jobID}
 	}
 	bgdir := BGDir()
+	if bgdir == "" {
+		return stackerr.Errorf("bgdir is not set")
+	}
 
 	for _, jobID := range wantJobs {
 		if ctx.Err() != nil {
