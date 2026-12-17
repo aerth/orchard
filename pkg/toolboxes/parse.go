@@ -35,32 +35,41 @@ func parsePythonMetadata(filename string, content string) (description string, p
 	if strings.HasSuffix(filename, ".lua") {
 		commentPrefix = "--"
 	}
+Lines:
 	for line := range lines {
 		line = strings.TrimSpace(line)
 		if strings.HasPrefix(line, "#!") {
-			continue
+			continue Lines
 		}
-		if line == "" || !strings.HasPrefix(line, commentPrefix) {
-			if description != "" {
-				//			mllm.Slog().Warn("stopparse", "line", line)
-				break
+		if strings.HasPrefix(line, commentPrefix+commentPrefix) {
+			continue Lines
+		}
+		if line == "" {
+			continue Lines
+		}
+		if !strings.HasPrefix(line, commentPrefix) {
+			if description != "" { // description was parsed, no args needed
+				break Lines
 			}
-			//		mllm.Slog().Warn("skipping", "line", line)
-			continue
+			continue Lines
 		}
 		line = strings.TrimSpace(strings.TrimPrefix(line, commentPrefix)) // eg: Foo: bar
-		if line == "" {
-			continue
+
+		if line == "" { // e.g. # comment block
+			continue Lines
 		}
 		if debugToolGen {
 			mllm.Slog().Info("Parsing metadata", "filename", filepath.Base(filename), "line", line)
 		}
-		if after, ok := strings.CutPrefix(line, "Feature:"); ok {
-			after = strings.TrimSpace(after) // " env:FOO" ==>  "env:FOO"
-			arg1, arg2, _ := strings.Cut(after, " ")
+
+		// TOOL FEATURES
+		if featureline, ok := strings.CutPrefix(line, "Feature:"); ok {
+			featureline = strings.TrimSpace(featureline)   // " env:FOO" ==>  "env:FOO"
+			arg1, arg2, _ := strings.Cut(featureline, " ") // Feature: env foo  (two words)
 			arg1 = strings.TrimSpace(arg1)
 			arg2 = strings.TrimSpace(arg2)
 			if arg2 == "" {
+				// e.g. # Feature: env:foo   (one word)
 				pre, post, ok := strings.Cut(arg1, ":")
 				if ok {
 					arg1 = pre
@@ -97,7 +106,7 @@ func parsePythonMetadata(filename string, content string) (description string, p
 		return description, params, requiredParamNames, features, err
 	}
 	for _, feature := range features {
-		if err = loadFeature(filename, feature); err != nil {
+		if err = checkFeatureRequirements(filename, feature); err != nil {
 			return description, params, requiredParamNames, features, err
 		}
 	}
