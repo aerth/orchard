@@ -92,6 +92,8 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 			}
 		}
 	case "env": // the tool requires an environment variable to be set at runtime (not at parse/load)
+
+		// first collect all env k
 		checkElsewhere := true //filepath.IsAbs(filename)
 		ee := map[string]string{}
 		maps.Copy(ee, orchardenv.OKENVMAP())
@@ -113,12 +115,18 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 				maps.Copy(ee, got)
 			}
 		}
+		ok := false
+		// now split arg by comma
 		for needEnv := range strings.SplitSeq(feature.Args, ",") {
 			needEnv = strings.TrimSpace(needEnv)
 			if _, ok := ee[needEnv]; !ok {
 				slog.Warn("feature missing env", "env", needEnv, "filename", filename)
 				return stackerr.Errorf("env %s %w", needEnv, ErrFeatureEnv)
 			}
+			ok = true
+		}
+		if !ok {
+			return stackerr.Errorf("bad 'env' feature spec in tool script %q, need env to check", filename)
 		}
 	}
 	return nil
