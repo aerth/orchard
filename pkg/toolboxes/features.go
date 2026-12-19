@@ -188,10 +188,3 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, fea
 }
 
 var debugTools = os.Getenv("ORCHARD_DEBUG_TOOLS") == "1"
-
-func must[T any](s T, err error) T {
-	if err != nil {
-		panic(err.Error())
-	}
-	return s
-}

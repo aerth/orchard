@@ -137,15 +137,6 @@ func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any
 	return got, nil
 }
 
-func toMap(args json.RawMessage) (map[string]json.RawMessage, error) {
-	var m map[string]json.RawMessage
-	err := json.Unmarshal(args, &m)
-	if err != nil {
-		return nil, stackerr.Errorf("%w", err)
-	}
-	return m, nil
-}
-
 // ExecV1 for [mllm.Tool.Exec]
 //
 // Called by a ToolRunner after llm generates a matching tool call.

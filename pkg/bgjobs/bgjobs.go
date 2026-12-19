@@ -225,14 +225,6 @@ func FinishedFile(jobID uuid.UUID) string {
 	return filepath.Join(bgdir, jobID.String(), "finished.txt")
 }
 
-type reportArgs struct {
-	JobID string
-	// DB          string
-	// Output      string
-	// WorkLog     string
-	// StartedFile string // exists while running, deleted when finished // TODO:  .lock ?
-}
-
 var bgdir = "tmp/orchard/bg"
 
 func SetBgDir(s string) error {

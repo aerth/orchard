@@ -84,8 +84,6 @@ func Debug() {
 	EchoBash = true
 }
 
-var tty *os.File
-
 // DangerPattern holds a regex and its human-readable rejection reason.
 type DangerPattern struct {
 	regex  *regexp.Regexp
