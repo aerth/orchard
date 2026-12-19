@@ -6,7 +6,9 @@
 
 Made for local LLM, such as **ollama** or **llama.cpp**, but should work for any `/v1/chat/completions` endpoint.
 
-No telemetry or advertisements. Bring your own tools.
+No telemetry, No advertisements, No phone-home, No auto-updates.
+
+Use the endpoint you want, Bring your own tools.
 
 Uses the lightweight [mllm](https://github.com/aerth/mostly/blob/master/mllm/) package for LLM client, and GORM (SQL) for optional persistence.
 
@@ -21,11 +23,11 @@ Try `make run` after exporting the required LLM_MODEL and LLM_HOST env variables
 ```bash
 # example for ollama at localhost
 export LLM_HOST=http://127.0.0.1:11434
-# choose your model (E2B is much smaller) 
+# choose some model (these are examples. E2B is much smaller and suitable for quick tests) 
 export LLM_MODEL=gemma-4-12B-it-qat-GGUF:UD-Q4_K_XL
 export LLM_MODEL=gemma-4-E2B-it-Q4_K_M
-make
-bin/orchard-io <<<"what can i build with this library?" 2> >(jq -c)
+# stdin prompt, stdout response
+orchard-io <<<"what can i build with this library?" 2> >(jq -c)
 ```
 
 ### Programs that use Orchard
