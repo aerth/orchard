@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -135,11 +136,16 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 			intro += "\n\nThis is the final compression chunk slice. Be sure to clarify the next steps for the agent to complete the task."
 		}
 
-		// do the compression for small chunk (TODO: more context..)
-
 		chunk, err = compactChunk(ctx, b, l, intro, chunk)
 		if err != nil {
-			return entireConvo, Errorf("%w", err)
+			if errors.Is(err, context.Canceled) || ctx.Err() != nil {
+				return entireConvo, err // self-heal: context cancelled, give up cleanly
+			}
+			// self-healing: compression failed mid-chunk, keep the original chunk
+			// so history is preserved instead of being lost or corrupted.
+			slog.Warn("compression failed for chunk, keeping original", "b", b, "err", err)
+			newconvo = append(newconvo, chunk...)
+			continue
 		}
 		mllm.Slog().Debug("done compressing", "from", l, "to", len(chunk))
 		if Debug {
@@ -301,14 +307,12 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 	if testing.Testing() {
 		println(compressionConvo.Top().Content)
 	}
-	hasTools := true
 	cfg.Think = false
 	if len(cfg.E.Handlers) == 0 {
 		cfg.E.Handlers = append(cfg.E.Handlers, mllm.Print)
 	}
 	var outputConvo mllm.ChatMessages
-	for i := 0; i < len(chunk) && hasTools; i++ {
-		// GENERATE
+	for range 4 { // GENERATE, bounded tool loop (self-heals on errors)
 		var got mllm.ChatResponse
 		err := cfg.Run(ctx, compressionConvo)
 		if err != nil {
@@ -320,19 +324,19 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 			return chunk, nil
 		}
 		compressionConvo = append(compressionConvo, *got.Message.ToChatMessage(CompressorName))
-		hasTools = len(got.Message.ToolCalls) != 0
-		for i := range got.Message.ToolCalls {
-
-			/// TODO: self-healing after errors
+		hasTools := len(got.Message.ToolCalls) != 0
+		for _, tc := range got.Message.ToolCalls {
 
 			var call mllm.Call[map[string]any]
-			err = json.Unmarshal(got.Message.ToolCalls[i], &call)
+			err = json.Unmarshal(tc, &call)
 			if err != nil {
-				return chunk, Errorf("unmarshal JSON tool call %d: %w", i, err)
+				slog.Warn("compaction: unmarshal tool call", "err", err)
+				continue // self-heal: skip malformed tool call, keep summary
 			}
 			out, err := keeper.keepExec(ctx, call.Function.Arguments)
 			if err != nil {
-				return chunk, Errorf("keepExec: %w", err)
+				slog.Warn("compaction: keep message", "err", err)
+				continue // self-heal: keep going with what we have
 			}
 			if testing.Testing() {
 				time.Sleep(time.Second)
@@ -340,21 +344,19 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 			toolout := mllm.ReplyTool(call, out.(string)) // keepExec gives string
 			compressionConvo = append(compressionConvo, *toolout.ToChatMessage(CompressorName))
 			if fn := cfg.NonTextHook; fn != nil {
-				err = fn(toolout)
-				if err != nil {
-					return chunk, Errorf("NonTextHook: %w", err)
+				if err := fn(toolout); err != nil {
+					slog.Warn("compaction: nontext hook", "err", err)
 				}
 			}
+		}
+		if !hasTools {
+			break
 		}
 	}
 	got := compressionConvo.Top() // top is the summary
 	compressorMessage := *got.ToThreadMessage(CompressorName, threadID)
 	compressorMessage.Content += " [compressed]"
 	return append(outputConvo, compressorMessage), nil
-	// got.Role = "assistant" // TODO: ??
-	// got.Content = "[compressor]\n" + got.Content
-	// chunk = append(keeper.Keepers(),
-	// return chunk, nil
 }
 
 /* OLD:
