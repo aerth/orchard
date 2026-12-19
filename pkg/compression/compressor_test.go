@@ -49,7 +49,7 @@ func TestCompression(t *testing.T) {
 	t.Run(fmt.Sprintf("should-immediately-compact-%d", len(convo)), func(t *testing.T) {
 		ctx := t.Context()
 		compression.CompactConvoAtLength = 10
-		compression.ToolEphemeral = 0
+		orchard.ToolEphemeral = 0
 		cfg.PreTextHookEditP1 = compression.V1
 		ctx = mllm.WithClient(ctx, cfg.E)
 		l := len(convo)

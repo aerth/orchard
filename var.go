@@ -30,6 +30,9 @@ var Slog = mllm.Slog
 var Errorf = stackerr.Errorf
 
 // default is modified by [Flags], has ONLY: LimitHistory, LimitRounds, Think, PromptType
+//
+// Hooks, UserConfig, StateConfig are also able to be set (access with [GetDefaults])
+//
 // if this changes, update [New]
 var defaults = Config{
 	LimitHistory: 1000,
@@ -239,4 +242,9 @@ func Flags(sloglvl *slog.LevelVar) {
 		}
 		return nil
 	})
+
+	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
+		"forget tool outputs after this many messages, 0 to disable")
 }
+
+var ToolEphemeral = 10 // forget tool outputs after this many messagesa (<1 disables this)

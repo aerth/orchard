@@ -223,6 +223,17 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	if cfg.PreRound == nil {
 		cfg.PreRound = defaultPreround
 	}
+	if ToolEphemeral > 0 {
+		l := len(convo)
+		for i := range convo {
+			if i > l-ToolEphemeral {
+				break
+			}
+			if convo[i].Role == "tool" {
+				convo[i].Content = "(tool output was garbage collected)"
+			}
+		}
+	}
 	for nround := 0; cfg.LimitRounds < 0 || nround <= cfg.LimitRounds; nround++ {
 		if err := cfg.PreRound(ctx, &cfg, nround, convo); err != nil {
 			return Errorf("%w", err)

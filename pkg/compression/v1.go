@@ -23,14 +23,12 @@ import (
 	"github.com/aerth/mostly/ncode"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard"
-	"github.com/aerth/orchard/pkg/socommon"
 	"github.com/aerth/orchard/prompts"
 )
 
 var Errorf = stackerr.Errorf
 
 var (
-	ToolEphemeral        = 20   // forget tool outputs after this many messages
 	CompactToolOutputLen = 1000 // tool outputs (read_file, etc)
 	CompactConvoAtLength = 0    // disabled by default, --autocompress-n flag
 	CompactConvoAtTokens = 0    // autocompress, --autocompress flag
@@ -39,8 +37,6 @@ var (
 
 // Flags for Compressor Flags
 func Flags() {
-	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
-		"forget tool outputs after this many messages, 0 to disable")
 	flag.IntVar(&CompactToolOutputLen, "autocompress-tool", CompactToolOutputLen,
 		"compact all tool outputs that are larger than n characters (0 disable, see also --tool-ephemeral)")
 	flag.IntVar(&CompactConvoAtLength, "autocompress-n", CompactConvoAtLength,
@@ -408,6 +404,7 @@ func formatConvo(at, l int, chatMessages mllm.ChatMessages, keepers []string) st
 	}
 
 	for i, m := range chatMessages {
+		_ = i
 		if m.MessageID == uuid.Nil() {
 			panic("convo must have messageId")
 		}
@@ -419,13 +416,13 @@ func formatConvo(at, l int, chatMessages mllm.ChatMessages, keepers []string) st
 		if keeping {
 			x = prefixForMessage2
 		}
-		fromTop := l - 1 - (at + i)
+		//fromTop := l - 1 - (at + i)
 		if m.Role == "tool" {
-			if ToolEphemeral != 0 && fromTop > ToolEphemeral {
-				m.Content = "(omited for brevity)"
-			} else if fromTop > 3 && CompactToolOutputLen > 0 && len(m.Content) > CompactToolOutputLen && !keeping {
-				m.Content = socommon.Shorten(m.Content, CompactToolOutputLen)
-			}
+			//		if ToolEphemeral != 0 && fromTop > ToolEphemeral {
+			//			m.Content = "(omited for brevity)"
+			//		} else if fromTop > 3 && CompactToolOutputLen > 0 && len(m.Content) > CompactToolOutputLen && !keeping {
+			//			m.Content = socommon.Shorten(m.Content, CompactToolOutputLen)
+			//		}
 			_, _ = fmt.Fprintf(w, "\n---\nID=%s (%s)\n", m.MessageID, x)
 			_, _ = fmt.Fprintf(w, "%s (%s): %s\n", m.Role, m.ToolName, m.Content)
 			continue
