@@ -50,6 +50,12 @@ func New() Config {
 		LimitRounds:  defaults.LimitRounds,
 		PromptType:   defaults.PromptType,
 		Toolbox:      AllTools,
+		Hooks:        defaults.Hooks,
+		UserConfig:   defaults.UserConfig,
+		StateConfig:  defaults.StateConfig,
+		PromptPrefix: "",
+		PromptSuffix: "",
+		DB:           nil,
 	}
 	return x
 }
@@ -65,6 +71,8 @@ func (cfg Config) Run(ctx context.Context, convo mllm.ChatMessages) error {
 }
 
 // Config main orchard configuration. Required is: Toolbox.
+//
+// create with [New].
 type Config struct {
 	E mllm.E // llm client, created by env LLM_HOST,LLM_MODEL,LLM_API_KEY
 
