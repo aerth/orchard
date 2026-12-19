@@ -115,17 +115,22 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 		slog.Warn("not running bash", "cmdline", cmdline, "guard_replies", guardreplies)
 		return "", fmt.Errorf("bash guardian did not reply correctly")
 	}
-	var out bytes.Buffer
+	out := new(bytes.Buffer)
 	cmd := exec.CommandContext(ctx, "bash", "-c", cmdline)
 	//cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // TODO: should run_bash allow launching background processes?
-	cmd.Stdout = io.MultiWriter(&out, log.Writer())
-	cmd.Stderr = &out
+	cmd.Stdout = io.MultiWriter(out, log.Writer())
+	cmd.Stderr = cmd.Stdout
 	cmd.Env = pathenv
 	// show guard replies in single log line
 	slog.Info("running bash", "cmdline", cmdline, "guard_replies", guardreplies)
 	err := cmd.Run()
 	if err != nil {
 		return out.String() + "\nError: " + err.Error(), nil
+	}
+	if out.Len() == 0 {
+		out.WriteString("Error: No output from bash command: ")
+		out.WriteString(cmdline)
+		out.WriteString("\n")
 	}
 	return out.String(), nil
 }
