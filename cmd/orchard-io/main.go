@@ -89,7 +89,7 @@ func initializeWriters(thinkWriter, toolWriter, usageWriter io.Writer) (io.Write
 	return thinkWriter, toolWriter, usageWriter
 }
 
-func getWriter(s string, cool ...bool) (io.Writer, error) {
+func getWriter(s string) (io.Writer, error) {
 	switch s {
 	case "0":
 		return io.Discard, nil
@@ -104,7 +104,7 @@ func getWriter(s string, cool ...bool) (io.Writer, error) {
 	if err != nil {
 		return defaultStderr, err
 	}
-	var w io.Writer
+	var w *os.File
 	switch n {
 	case 0:
 	case 1:
@@ -112,8 +112,9 @@ func getWriter(s string, cool ...bool) (io.Writer, error) {
 	case 2:
 		w = os.Stderr
 	default:
-		w, _ = fds.Get(uintptr(n))
-		if w == nil {
+		var ok bool
+		w, ok = fds.Get(uintptr(n))
+		if !ok {
 			return defaultStderr, fmt.Errorf("fd %d was not found, did you forget to redirect it?", n)
 		}
 	}
