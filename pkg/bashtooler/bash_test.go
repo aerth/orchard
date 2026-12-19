@@ -2,6 +2,7 @@ package bashtooler_test
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 
@@ -26,6 +27,10 @@ func TestBashRunner(t *testing.T) {
 	})
 	t.Run("image-content-type", func(t *testing.T) {
 		path := "tmp/test_image.png"
+		if _, err := os.Stat(path); err != nil {
+			t.SkipNow()
+			return
+		}
 		ctx := t.Context()
 		// cat [image.png] should return image/png
 		cmdline := fmt.Sprintf("cat %s", path)
