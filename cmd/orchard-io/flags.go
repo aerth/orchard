@@ -94,9 +94,9 @@ func Flags() {
 
 	// allow user to set all 4 streams easily with --fd-streams 3,4,5
 	flag.Func("fd-streams", "set fd for think,toolcall,usage,slog streams. 0=discard. try: 3,2,2,2", func(s string) error {
-		if s == "3,4,5,6" {
-			slog.Warn("You may omit the fd-streams flag because 3,4,5,6 is default fd-streams")
-		}
+		//	if s == "3,4,5,6" {
+		//		slog.Warn("You may omit the fd-streams flag because 3,4,5,6 is default fd-streams")
+		//	}
 		ns := strings.Split(s, ",")
 		for i, n := range ns {
 			n = strings.TrimSpace(n)

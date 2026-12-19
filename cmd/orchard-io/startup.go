@@ -89,6 +89,10 @@ func main() {
 		PrintOutputLine("Loading yml failed:", err.Error())
 		os.Exit(1)
 	}
+
+	if os.Getenv("TERM") != "" {
+		writerConfig.ThinkWriter, _ = getWriter("t")
+	}
 	Flags()
 	flag.Parse()
 
