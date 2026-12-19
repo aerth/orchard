@@ -419,10 +419,11 @@ func formatConvo(at, l int, chatMessages mllm.ChatMessages, keepers []string) st
 		if keeping {
 			x = prefixForMessage2
 		}
+		fromTop := l - 1 - (at + i)
 		if m.Role == "tool" {
-			if ToolEphemeral != 0 && l-1-(at+i) > ToolEphemeral {
+			if ToolEphemeral != 0 && fromTop > ToolEphemeral {
 				m.Content = "(omited for brevity)"
-			} else if CompactToolOutputLen > 0 && len(m.Content) > CompactToolOutputLen && !keeping {
+			} else if fromTop > 3 && CompactToolOutputLen > 0 && len(m.Content) > CompactToolOutputLen && !keeping {
 				m.Content = socommon.Shorten(m.Content, CompactToolOutputLen)
 			}
 			_, _ = fmt.Fprintf(w, "\n---\nID=%s (%s)\n", m.MessageID, x)

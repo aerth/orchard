@@ -565,10 +565,13 @@ func NewToolboxEntries(readDir func(name string) ([]fs.DirEntry, error),
 	return &ToolboxManager{Toolboxes: tbs, dir: basepath, Toolbox: tb}, nil
 }
 
-// BackgroundToolWrapFunc for job_id feature
+// BackgroundToolWrapFunc for job_id feature (see [bgjobs.BgwrapV1])
 var BackgroundToolWrapFunc = wrapBackground
 
 func wrapBackground(execFn ExecFunc) ExecFunc {
+	mllm.Slog().Warn("background job-runner is not implemented in this build, will wait for tool run to complete") // TODO: remove
+	mllm.Slog().Warn("background job-runner is not implemented in this build, will wait for tool run to complete") // TODO: remove
+	mllm.Slog().Warn("background job-runner is not implemented in this build, will wait for tool run to complete") // TODO: remove
 	mllm.Slog().Warn("background job-runner is not implemented in this build, will wait for tool run to complete") // TODO: remove
 	return execFn
 }

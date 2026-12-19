@@ -13,6 +13,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
+	"time"
 
 	"github.com/aerth/mostly/stackerr"
 )
@@ -24,7 +26,20 @@ import (
 //
 // altout is stderr if stdout is an image
 func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (out string, altout, ct string, err error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, bashExec, params.Args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // new process group
+	cc := cmd.Cancel
+	cmd.Cancel = func() error {
+		slog.Warn("attempting to cancel")
+		if cc != nil {
+			if err := cc(); err != nil {
+				slog.Error("bashrunner", "err", err)
+			}
+		}
+		return cmd.Process.Kill()
+	}
 	cmd.Dir = params.WorkingDir
 	if stdinReal != nil {
 		stdinBuf := new(bytes.Buffer)
@@ -39,7 +54,7 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 		cmd.Stdin = stdinBuf
 	}
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", "", "", nil
+		return "The bash toolcall was parsed and would have ran, but is currently disabled.", "", "", nil
 	}
 	var combinedbuf bytes.Buffer // both stderr+stdout
 	var stdout bytes.Buffer      // clean output (stdout only)
@@ -47,12 +62,33 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	cmd.Stderr = io.MultiWriter(&combinedbuf, &stderr)
 	cmd.Stdout = io.MultiWriter(&combinedbuf, &stdout)
 	cmd.Env = append(NewCleanEnviron(), params.AddEnviron...)
+	go func() {
+		<-ctx.Done()
+		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGINT)
+		if err != nil && strings.Contains(err.Error(), "no such") {
+			return
+		}
+		if err != nil && strings.Contains(err.Error(), "already finished") {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			return
+		}
+		time.Sleep(200 * time.Millisecond)
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		time.Sleep(100 * time.Millisecond)
+		if err := cmd.Process.Kill(); err != nil {
+			slog.Error("bashrunner", "err", err)
+		}
+	}()
 
 	// run it
-
+	t1 := time.Now()
 	err = cmd.Run()
+	slog.Info("bashrunner cmd finished", "d", time.Since(t1).Truncate(time.Millisecond).String(), "err", err)
 	// non-zero is normal ('diff', for example)
 	if _, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return strings.TrimSpace(combinedbuf.String()), "", "", context.Cause(ctx)
+		}
 		slog.Error("bashrunner", "err", err)
 		// not normal exec-related error, TODO: when does this hit
 		if combinedbuf.Len() == 0 {
@@ -118,9 +154,10 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 		return "", "", fmt.Errorf("finding python failed: %w", err)
 	}
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", "", nil
+		return "The python toolcall was parsed and would have ran, but is currently disabled.", "", nil
 	}
 	cmd := exec.CommandContext(ctx, abs, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // new process group
 	var buf bytes.Buffer
 	if params.WorkingDir == "" {
 		params.WorkingDir = "."
@@ -163,9 +200,10 @@ func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string
 	// otools/.venv/bin/python
 	const luaExe = "lua"
 	if DisableScripts {
-		return "The toolcall was parsed and would have ran, but is currently disabled.", ct, nil
+		return "The lua toolcall was parsed and would have ran, but is currently disabled.", ct, nil
 	}
 	cmd := exec.CommandContext(ctx, luaExe, args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // new process group
 	var buf bytes.Buffer
 	if params.WorkingDir == "" {
 		params.WorkingDir = "."

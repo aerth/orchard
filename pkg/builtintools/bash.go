@@ -7,6 +7,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"log"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -82,7 +84,9 @@ var pathenv = func() []string {
 	return envs
 }()
 
-// runbash is used in [BashTool] [mllm.Tool.Exec] func
+// runbash is only used in run_bash tool ([BashTool]) [mllm.Tool.Exec] func
+//
+// it uses bashguard, then runs bash.
 func runbash(ctx context.Context, cmdline string) (string, error) {
 	var guardreplies []string
 	{
@@ -113,7 +117,8 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 	}
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, "bash", "-c", cmdline)
-	cmd.Stdout = &out
+	//cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // TODO: should run_bash allow launching background processes?
+	cmd.Stdout = io.MultiWriter(&out, log.Writer())
 	cmd.Stderr = &out
 	cmd.Env = pathenv
 	// show guard replies in single log line

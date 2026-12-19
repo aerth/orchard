@@ -12,6 +12,7 @@ import (
 	"uuid"
 
 	"github.com/aerth/mostly/mllm"
+	"github.com/aerth/orchard/pkg/bgjobs"
 	"github.com/aerth/orchard/pkg/systemprompts"
 	"github.com/aerth/orchard/pkg/toolboxes"
 )
@@ -138,7 +139,7 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 		caller.Timings = chatResp.Timings
 	}
 	if caller.IsBlank() && ctx.Err() != nil {
-		return convo, *caller, Errorf("llm: no message created (cancelled by user)")
+		return convo, *caller, Errorf("llm: no message created (%v)", context.Cause(ctx))
 	}
 	if caller.IsBlank() {
 		return convo, *caller, Errorf("llm: no message created")
@@ -205,10 +206,14 @@ func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.Chat
 	runnerCtx = mllm.WithCallIndex(runnerCtx, index)
 	runnerCtx = mllm.WithCall(runnerCtx, call)
 
+	// create jobID that may be used elsewhere (e.g. background jobs)
+	jobID := uuid.New()
+	runnerCtx = bgjobs.WithJobID(runnerCtx, jobID)
+
 	/* orchard config (convo is already in ctx) */
 	runnerCtx = WithConfig(runnerCtx, cfg)
-	args := call.Function.ArgsToMap()
 
+	args := call.Function.ArgsToMap()
 	// PreToolHook might bail early (if args combo is forbidden, etc)
 	if cfg.PreToolHook != nil {
 		if err := cfg.PreToolHook(runnerCtx, call.Function.Name, args); err != nil {
@@ -227,7 +232,7 @@ func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.Chat
 	// either a native tool or a dynamic tool script [toolboxes.StaticExecFuncFS.ExecV1]
 	slog.Debug("running tool", "name", call.Function.Name)
 
-	// this is [mllm.Tools.Run] (run exec by name),
+	// this runner.Run is [mllm.Tools.Run] (find tool by name and run it's exec func),
 	out, err = runner.Run(runnerCtx, call.Function.Name, args)
 	if err != nil {
 		Slog().Error("tool run", "err", err, "name", call.Function.Name)

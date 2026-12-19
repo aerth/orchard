@@ -1,5 +1,7 @@
 github.com/aerth/mostly v0.5.9 h1:3HdfZPRf5DoAEiBdRZOJBIu0kHlV0WC6YQrQ3AD8kiQ=
 github.com/aerth/mostly v0.5.9/go.mod h1:F/ReOCMJ6HqxQ+Yx1GRGMHYBw3PshSSDr+CP4Yb5kns=
+github.com/aerth/mostly v0.5.10 h1:AKGHZlG8HkEC4JAFJEVMKqgxiAh54tAdOMzI5WT9dXQ=
+github.com/aerth/mostly v0.5.10/go.mod h1:F/ReOCMJ6HqxQ+Yx1GRGMHYBw3PshSSDr+CP4Yb5kns=
 github.com/goccy/go-yaml v1.19.2 h1:PmFC1S6h8ljIz6gMRBopkjP1TVT7xuwrButHID66PoM=
 github.com/goccy/go-yaml v1.19.2/go.mod h1:XBurs7gK8ATbW4ZPGKgcbrY1Br56PdM69F7LkFRi1kA=
 github.com/jinzhu/inflection v1.0.0 h1:K317FqzuhWc8YvSVlFMCCUb36O/S9MCKRDI7QkRKD/E=

@@ -76,31 +76,40 @@ Lines:
 					arg2 = post
 				}
 			}
+			if debugToolGen {
+				slog.Debug("found feature", "tool", filepath.Base(filename), "feature", arg1, "args", arg2)
+			}
 			features = append(features, Feature{
 				Name: arg1,
 				Args: arg2,
 			})
 			// see [processFeature]
-			continue
+			continue Lines
 		}
+
+		// TOOL DESCRIPTION
 		if after, ok := strings.CutPrefix(line, "Description:"); ok {
 			if description != "" {
 				description += "\n"
 			}
 			description += strings.TrimSpace(after)
-			continue
+			continue Lines
 		}
+
+		// TOOL PARAMS
 		if after, ok := strings.CutPrefix(line, "Param:"); ok {
 			param, ok := addParam(filename, after, &requiredParamNames)
 			if ok {
 				if _, ok := params.ToMap()[param.Name]; ok {
 					mllm.Slog().Warn("duplicate param", "name", param.Name, "tool_filename", filename)
 					err = errors.Join(err, stackerr.Errorf("duplicate param %q in %q", param.Name, filename))
-					continue
+					continue Lines
 				}
 				params = append(params, param)
 			}
+			continue Lines
 		}
+		slog.Debug("done with line", "line", line)
 	}
 	if err != nil {
 		return description, params, requiredParamNames, features, err

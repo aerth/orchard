@@ -56,6 +56,7 @@ var logwriter io.Writer
 
 var defaultStderr io.Writer = os.Stderr
 
+// NORMAL_IO=1 to skip fd streams 3,4,5,6
 var normalIO = os.Getenv("NORMAL_IO") != ""
 
 func initializeWriters(thinkWriter, toolWriter, usageWriter io.Writer) (io.Writer, io.Writer, io.Writer) {
@@ -88,7 +89,7 @@ func initializeWriters(thinkWriter, toolWriter, usageWriter io.Writer) (io.Write
 	return thinkWriter, toolWriter, usageWriter
 }
 
-func getWriter(s string) (io.Writer, error) {
+func getWriter(s string, cool ...bool) (io.Writer, error) {
 	switch s {
 	case "0":
 		return io.Discard, nil
@@ -111,15 +112,13 @@ func getWriter(s string) (io.Writer, error) {
 	case 2:
 		w = os.Stderr
 	default:
-		var ok bool
-		w, ok = fds.Get(uintptr(n))
-		if !ok {
-			return defaultStderr, fmt.Errorf("fd %d not found", n)
+		w, _ = fds.Get(uintptr(n))
+		if w == nil {
+			return defaultStderr, fmt.Errorf("fd %d was not found, did you forget to redirect it?", n)
 		}
-
 	}
 	if w == nil {
-		return defaultStderr, nil
+		panic("w is nil")
 	}
 	return w, nil
 }
@@ -252,6 +251,11 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 		return client.E.ValidateConfig(false)
 	}
 
+	if ParsedFlags.globaltimeout != 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeoutCause(ctx, ParsedFlags.globaltimeout, stackerr.Errorf("limit-timeout reached"))
+		defer cancel()
+	}
 	if generateFlag {
 		// generate completion
 		err = client.E.GenerateText(ctx, convo.Top().Content)

@@ -27,6 +27,7 @@ type parsedFlags struct {
 	sleepDur              time.Duration
 	genOnly               bool
 	promptPre, promptPost string
+	globaltimeout         time.Duration
 }
 
 var ParsedFlags parsedFlags
@@ -42,6 +43,7 @@ func Flags() {
 	compression.Flags()
 	orchard.Flags(&sloglvl)
 
+	flag.DurationVar(&ParsedFlags.globaltimeout, "limit-timeout", 0, "timeout for the whole run (not individual messages, disabled by default, useful for subagents)")
 	flag.BoolVar(&ParsedFlags.outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
 	flag.BoolVar(&runmode.PrintBGDir, "print-bgdir", false, "print the background job directory and exit")
 	flag.BoolVar(&runmode.PrintModel, "print-model", false, "print the model name and exit")
@@ -92,8 +94,8 @@ func Flags() {
 
 	// allow user to set all 4 streams easily with --fd-streams 3,4,5
 	flag.Func("fd-streams", "set fd for think,toolcall,usage,slog streams. 0=discard. try: 3,2,2,2", func(s string) error {
-		if s == "3,4,5" {
-			slog.Warn("You may omit the fd-streams flag because 3,4,5 is default fd-streams")
+		if s == "3,4,5,6" {
+			slog.Warn("You may omit the fd-streams flag because 3,4,5,6 is default fd-streams")
 		}
 		ns := strings.Split(s, ",")
 		for i, n := range ns {
@@ -101,31 +103,23 @@ func Flags() {
 			if n == "" {
 				n = "0"
 			}
-			var err error
-			switch i {
-			case 0: // think
-				writerConfig.ThinkWriter, err = getWriter(n)
-				if err != nil {
-					return err
-				}
-			case 1: // tool
-				writerConfig.ToolWriter, err = getWriter(n)
-				if err != nil {
-					return err
-				}
-			case 2: // usage
-				writerConfig.UsageWriter, err = getWriter(n)
-				if err != nil {
-					return err
-				}
-			case 3: // slog
-				logwriter, err = getWriter(n)
-				if err != nil {
-					return err
-				}
 
+			var err error
+			switch i + 3 { // fd 3,4,5,6
+			case 3: // 3 is think
+				writerConfig.ThinkWriter, err = getWriter(n)
+			case 4: // tool
+				writerConfig.ToolWriter, err = getWriter(n)
+			case 5: // usage
+				writerConfig.UsageWriter, err = getWriter(n)
+			case 6: // slog
+				logwriter, err = getWriter(n)
 			default:
 				return Errorf("too many fd-streams, use (think,toolcall,usage)")
+			}
+			if err != nil {
+				PrintOutputF("Fatal: %+v", err)
+				os.Exit(1)
 			}
 		}
 		return nil
@@ -134,7 +128,7 @@ func Flags() {
 	flag.Func("fd-tool", "useful with --no-run, to print json object for tool calls and outputs. for 4: ( 4>&2 2> >(jq -C . 1>&2))", func(s string) error {
 		w, err := getWriter(s)
 		if err != nil {
-			return err
+			return Errorf("%w", err)
 		}
 		if w == nil {
 			return fmt.Errorf("could not get writer")
@@ -145,7 +139,7 @@ func Flags() {
 	flag.Func("fd-think", "for separating think and content streams example for 3: ( 3>&2 2> >(jq -Cc . 1>&2))", func(s string) error {
 		w, err := getWriter(s)
 		if err != nil {
-			return err
+			return Errorf("%w", err)
 		}
 		if w == nil {
 			return fmt.Errorf("could not get writer")
@@ -156,7 +150,7 @@ func Flags() {
 	flag.Func("fd-usage", "for separating usage stats stream example for 5: ( 5>&2 2> >(jq -C . 1>&2))", func(s string) error {
 		w, err := getWriter(s)
 		if err != nil {
-			return err
+			return Errorf("%w", err)
 		}
 		if w == nil {
 			return fmt.Errorf("could not get writer")

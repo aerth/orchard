@@ -27,7 +27,7 @@ var version string = "v0.0.0-unknown"
 
 func init() {
 	log.SetFlags(0)
-	mllm.Defaults.TruncateLogToolOutChars = 500
+	mllm.Defaults.TruncateLogToolOutChars = 1500
 	mllm.Defaults.From = "Orchard"
 	toolboxes.BackgroundToolWrapFunc = bgjobs.BgwrapV1
 	sloglvl.Set(slog.LevelInfo)
@@ -43,8 +43,11 @@ var writerConfig = mllm.W1{
 }
 
 func initSlog(w io.Writer, instanceID string) {
+	if w == nil {
+		w = os.Stderr
+	}
 	slog.SetDefault(slog.New(slog.NewJSONHandler(w, &slog.HandlerOptions{
-		AddSource: false,
+		AddSource: true,
 		Level:     &sloglvl,
 	})).With("instance", instanceID))
 	slog.SetLogLoggerLevel(slog.LevelWarn)
@@ -78,12 +81,12 @@ func main() {
 	}
 
 	if currentDepth >= 5 {
-		fmt.Println("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
+		PrintOutputLine("orchard: depth 5 too deep, unset ORCHARD_DEPTH if you know what you are doing")
 		os.Exit(1)
 	}
 	//
 	if err := orchardyml.Load(orchard.Custom.PostToolHookCommands); err != nil {
-		println(err.Error())
+		PrintOutputLine("Loading yml failed:", err.Error())
 		os.Exit(1)
 	}
 	Flags()
@@ -91,14 +94,23 @@ func main() {
 
 	ocfg, err := setup1()
 	if err != nil {
-		fmt.Println("Error while initializing orchard:", err.Error())
+		PrintOutputLine("Error while initializing orchard:", err.Error())
+		os.Exit(1)
 	}
 	if err := main2(ocfg, ParsedFlags.dbflag, ParsedFlags.sleepDur, ParsedFlags.checkConfigOnly, ParsedFlags.genOnly); err != nil {
 		if !errors.Is(err, bgjobs.ErrFinishedOK) {
-			fmt.Println("Error:", err)
-			log.Fatalf("fatal: %+v", err)
+			PrintOutputLine("Error:", fmt.Sprintf("%+v", err))
+			os.Exit(1)
 		}
 	}
+}
+
+func PrintOutputF(s string, v ...any) {
+	_, _ = fmt.Fprintf(os.Stdout, s, v...)
+}
+
+func PrintOutputLine(v ...any) {
+	_, _ = fmt.Fprintln(os.Stdout, v...)
 }
 
 func setup1() (ocfg orchard.Config, err error) {
@@ -123,8 +135,8 @@ func setup1() (ocfg orchard.Config, err error) {
 	initSlog(logwriter, instanceID)
 	if flag.NArg() != 0 {
 		flag.Usage()
-		println("\n\n\nFatal: no command-line arguments are allowed. To prompt, use '--prompt [prompt]' or pipe/redirect stdin.")
-		println("Example:\n\torchard-io <<<\"In one line, summarize this repo.\"")
+		PrintOutputLine("\n\n\nFatal: no command-line arguments are allowed. To prompt, use '--prompt [prompt]' or pipe/redirect stdin.")
+		PrintOutputLine("Example:\n\torchard-io <<<\"In one line, summarize this repo.\"")
 		os.Exit(1)
 	}
 
@@ -152,7 +164,7 @@ func setup1() (ocfg orchard.Config, err error) {
 
 	// load the environment file
 	if err := orchardenv.LoadEnv(envfile); err != nil {
-		fmt.Println("Error loading environment file:", filepath.Base(envfile))
+		PrintOutputLine("Error loading environment file:", filepath.Base(envfile))
 		return ocfg, Errorf("env file load failed: %w", err)
 	}
 

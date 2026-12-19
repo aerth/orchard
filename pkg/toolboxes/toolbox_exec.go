@@ -23,13 +23,13 @@ import (
 )
 
 var Options = struct {
-	// ToolDirEnv if true, load env from toolbox dir
+	// ToolDirEnv if true (default), load env from toolbox dir (e.g. toolbox/web/.env) for exec tool func
 	ToolDirEnv bool
 }{
 	ToolDirEnv: true,
 }
 
-var toolargenvprefix = "TOOLARG_" // none breaks: 'path'=>PATH 💥
+var toolargenvprefix = "TOOLARG_" // a nice prefix for tool scripts to use. none would break 'path'=>PATH 💥.
 
 func getEnvironment(pyFilePath string) []string {
 	if _, err := os.Stat(pyFilePath); err != nil {
@@ -115,24 +115,26 @@ func (s StaticExecFuncFS) ExecV2(ctx context.Context, args json.RawMessage) (any
 	execFn := s.ExecV1
 	features := s.features
 	shouldWait := true
-	{ // feature wait:true wait:false or wait (arg option)
+	if len(features) != 0 { // feature wait:true wait:false or wait (arg option)
 		wf, hasWait := features.Get("wait")
-		argsmap, _ := toMap(args)
-		switch {
-		case hasWait && wf.Args == "true":
-			shouldWait = true
-		case hasWait && wf.Args == "false":
-			shouldWait = false
-		case hasWait:
-			shouldWait = string(argsmap["wait"]) == "true"
-		case features.Contains("job_id"):
-			shouldWait = false
+		if wf.Args == "false" {
+			hasWait = false
 		}
+		_, hasBG := features.Get("background")
+		shouldWait = !hasWait && !hasBG
 	}
 	if !shouldWait {
+		// usually [bgjobs.BgwrapV1]
 		execFn = BackgroundToolWrapFunc(execFn)
 	}
-	return execFn(ctx, args)
+	got, err := execFn(ctx, args)
+	if err != nil {
+		return got, stackerr.Errorf("%w", err)
+	}
+	if got == nil {
+		return nil, stackerr.Errorf("no result from tool")
+	}
+	return got, nil
 }
 
 func toMap(args json.RawMessage) (map[string]json.RawMessage, error) {
@@ -224,7 +226,7 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 
 	// add feature args/env
 	if len(s.features) != 0 {
-		mllm.Slog().Info("running with features", "features", s.features)
+		mllm.Slog().Info("running with features", "tool", s.Name, "features", s.features.Names())
 	}
 	for _, v := range s.features {
 		if ctx, err = processFeature(ctx, argsmap, v); err != nil {
