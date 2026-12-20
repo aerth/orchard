@@ -231,6 +231,15 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	if cfg.PreRound == nil {
 		cfg.PreRound = defaultPreround
 	}
+	if true {
+		l := len(convo)
+		for i := range convo {
+			if i < l-3 {
+				convo[i].Reasoning = ""
+			}
+		}
+	}
+
 	if ToolEphemeral > 0 {
 		l := len(convo)
 		for i := range convo {
