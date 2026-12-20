@@ -4,10 +4,10 @@ rules:
 1. objective: extract all critical facts, progress updates, and pending tasks. the next agent will not have access to the original raw history, so no detail is too small if it impacts the current trajectory.
 2. scope: ignore "user" and "system" messages as they are persisted. focus exclusively on "assistant" and "tool" outputs.
 3. tool handling: discard ephemeral tool outputs (e.g., ls, cat, grep) unless the specific content is unique and non-reproducible.
-{{if .HasTool "keep_messages"}}
+{{if .HasTool "keep_message"}}
 4. tool usage: 
-- use keep_messages for verbatim strings.
-- keep_messages is a two-step process: call the tool, then provide the compression text.
+- use keep_message for verbatim strings.
+- keep_message is a two-step process: call the tool, then provide the compression text.
 - use message IDs to avoid large payload overhead.
 {{end}}
 5. constraints:
