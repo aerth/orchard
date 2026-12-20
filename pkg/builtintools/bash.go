@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/aerth/mostly/mllm"
+	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/prompts"
 )
@@ -45,18 +46,18 @@ func BashTool() mllm.Tool {
 		Exec: func(ctx context.Context, args map[string]any) (any, error) {
 			cmdline, ok := args["cmdline"].(string)
 			if !ok {
-				return nil, fmt.Errorf("missing cmdline string")
+				return nil, stackerr.Errorf("missing cmdline string")
 			}
 
 			if strings.HasPrefix(cmdline, "rm ") ||
 				strings.Contains(cmdline, ";rm ") ||
 				strings.Contains(cmdline, "; rm ") ||
 				strings.Contains(cmdline, "rm -rf") {
-				return nil, fmt.Errorf("invalid cmdline (do not remove files. instead, move to a 'trash' directory)")
+				return nil, stackerr.Errorf("invalid cmdline (do not remove files. instead, move to a 'trash' directory)")
 			}
 			out, err := runbash(ctx, cmdline)
 			if err != nil {
-				return nil, fmt.Errorf("run bash: %w", err)
+				return nil, stackerr.Errorf("run bash: %w", err)
 			}
 			return out, nil
 		},
@@ -85,15 +86,14 @@ var pathenv = func() []string {
 }()
 
 // runbash is only used in run_bash tool ([BashTool]) [mllm.Tool.Exec] func
-//
 // it uses bashguard, then runs bash.
-func runbash(ctx context.Context, cmdline string) (string, error) {
+func runbash(ctx context.Context, cmdline string) (any, error) {
 	var guardreplies []string
 	{
 		bashg := LLM2()
 		bashg.StreamWriter.Writer = nil // skip the GOOD/BAD streaming output in log
 		if len(bashguardprompt) == 0 {
-			return "", fmt.Errorf("no bash guardian prompt found in this version")
+			return nil, stackerr.Errorf("no bash guardian prompt found in this version")
 		}
 		for range 3 {
 			got, err := bashg.Single(ctx,
@@ -102,7 +102,7 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 				false)
 			if err != nil {
 				slog.Error("bash guardian", "err", err)
-				return "", fmt.Errorf("could not communicate with bash guardian")
+				return nil, stackerr.Errorf("could not communicate with bash guardian")
 			}
 			if strings.Contains(got.Content, "BAD") || !strings.Contains(got.Content, "GOOD") {
 				slog.Error("bash guardian", "nope", got.Content, "cmdline", cmdline)
@@ -113,7 +113,7 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 	}
 	if len(guardreplies) != 3 {
 		slog.Warn("not running bash", "cmdline", cmdline, "guard_replies", guardreplies)
-		return "", fmt.Errorf("bash guardian did not reply correctly")
+		return nil, stackerr.Errorf("bash guardian did not reply correctly")
 	}
 	out := new(bytes.Buffer)
 	cmd := exec.CommandContext(ctx, "bash", "-c", cmdline)
@@ -127,10 +127,9 @@ func runbash(ctx context.Context, cmdline string) (string, error) {
 	if err != nil {
 		return out.String() + "\nError: " + err.Error(), nil
 	}
+
 	if out.Len() == 0 {
-		out.WriteString("Error: No output from bash command: ")
-		out.WriteString(cmdline)
-		out.WriteString("\n")
+		fmt.Fprintf(out, "No output from bash, Exit code: %d\n", cmd.ProcessState.ExitCode())
 	}
 	return out.String(), nil
 }
