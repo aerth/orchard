@@ -21,8 +21,8 @@ import (
 )
 
 type Feature struct {
-	Name string // Features: foo:bar baz => foo
-	Args string // Features: foo:bar baz => bar baz
+	Name string // Feature: foo:bar baz => Name = "foo"
+	Args string // Feature: foo:bar baz => Args = "bar baz"
 }
 type Features []Feature
 
@@ -38,28 +38,6 @@ func (f Features) Get(name string) (Feature, bool) {
 	}
 	return Feature{}, false
 }
-
-//featureOptionNames = []string{"wait"} // Features to KEEP for arguments
-
-// featureRequirements must be set by llm if param required: TODO: use this func
-// other features are hidden/masked from llm tool spec and placed in cmdline args by [StaticExecFuncFS.ExecV1]
-//
-// Example using 'wait' feature:
-//
-// Param: prompt - Prompt for sub-agent
-// Param: wait - Wait for task to finish [boolean] [required]
-// Param: job_id - job id uuid given by manager [string] [required]
-// Feature: wait
-// Feature: job_id
-//var featureRequirements = map[string][]string{
-//"wait": {"job_id"}, //
-//}
-
-/*func (f Features) NamesForWithout() []string {
-	return slices.DeleteFunc(f.Names(), func(toolfeaturename string) bool {
-		return !slices.Contains(featureOptionNames, toolfeaturename)
-	})
-}*/
 
 func (f Features) Names() []string {
 	if len(f) == 0 {
@@ -77,20 +55,26 @@ var (
 	ErrFeatureEnv  = errors.New("environment variable not present")
 )
 
+var allowUnsupported = os.Getenv("ORCHARD_ALLOW_UNSUPPORTED_FEATURES") == "1"
+
 // checkFeatureRequirements for checking at runtime (at parse time) if a tool will be included
 //
 // non-nil error should skip the tool
 func checkFeatureRequirements(filename string, feature Feature) error {
 	switch feature.Name {
 	default:
+		if !allowUnsupported && !slices.Contains(SupportedFeatures(), feature.Name) {
+			return stackerr.Errorf("unknown tool feature in %q: %s", filepath.Base(filename), feature.Name) // we cant silently ignore unknown features
+		}
 		return nil
 	case "path": // the tool requires a command to be in the path
 		needCommands := strings.Split(feature.Args, ",")
 		for _, needCommand := range needCommands {
 			if _, err := exec.LookPath(needCommand); err != nil {
-				return stackerr.Errorf("command %s %w", needCommand, ErrFeaturePath)
+				return stackerr.Errorf("path %s %w", needCommand, ErrFeaturePath)
 			}
 		}
+		return nil
 	case "env": // the tool requires an environment variable to be set at runtime (not at parse/load)
 
 		// first collect all env k
@@ -120,16 +104,16 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 		for needEnv := range strings.SplitSeq(feature.Args, ",") {
 			needEnv = strings.TrimSpace(needEnv)
 			if _, ok := ee[needEnv]; !ok {
-				slog.Warn("feature missing env", "env", needEnv, "filename", filename)
+				slog.Warn("tool feature missing env", "env", needEnv, "filename", filename)
 				return stackerr.Errorf("env %s %w", needEnv, ErrFeatureEnv)
 			}
 			ok = true
 		}
 		if !ok {
-			return stackerr.Errorf("bad 'env' feature spec in tool script %q, need env to check", filename)
+			return stackerr.Errorf("bad 'env' tool feature spec in tool script %q, use: \"Feature: env:FOO,BAR\"", filename)
 		}
+		return nil
 	}
-	return nil
 }
 
 func dontSetPlainVar(s string) bool {
@@ -138,7 +122,7 @@ func dontSetPlainVar(s string) bool {
 }
 
 func SupportedFeatures() []string {
-	return []string{"env", "path", "job_id"}
+	return []string{"env", "path", "background", "database", "thread_id", "bgdir", "jobs_list", "wait"}
 }
 
 // processFeature during tool run. argsmap is being modified
