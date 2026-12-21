@@ -89,6 +89,22 @@ func V1(ctx context.Context, entireConvo mllm.ChatMessages) (mllm.ChatMessages, 
 		//	slog.Debug("compression disabled")
 		return entireConvo, nil
 	}
+	// quick check
+	if len(entireConvo) < 2 {
+		return entireConvo, nil
+	}
+
+	return V2(ctx, entireConvo, CompactConvoAtLength, CompactConvoAtTokens)
+}
+
+func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int) (mllm.ChatMessages, error) {
+	ctx = context.WithValue(ctx, ctxkeylock, true)
+
+	// compression disabled
+	if CompactConvoAtLength == 0 && CompactConvoAtTokens == 0 {
+		//	slog.Debug("compression disabled")
+		return entireConvo, nil
+	}
 
 	// quick check
 	if len(entireConvo) < 2 {
