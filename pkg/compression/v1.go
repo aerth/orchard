@@ -101,7 +101,7 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 	ctx = context.WithValue(ctx, ctxkeylock, true)
 
 	// compression disabled
-	if CompactConvoAtLength == 0 && CompactConvoAtTokens == 0 {
+	if atLen == 0 && atTok == 0 {
 		//	slog.Debug("compression disabled")
 		return entireConvo, nil
 	}
@@ -113,10 +113,10 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 
 	ntok := topTokens(entireConvo)
 	l := len(entireConvo)
-	tooManyMessages := CompactConvoAtLength != 0 && l > CompactConvoAtLength
-	tooManyTokens := CompactConvoAtTokens != 0 && ntok > CompactConvoAtTokens
+	tooManyMessages := atLen != 0 && l > atLen
+	tooManyTokens := atTok != 0 && ntok > atTok
 	if !tooManyMessages && !tooManyTokens {
-		slog.Info("too small for compression", "ntok", ntok, "l", l, "atLength", CompactConvoAtLength, "atTokens", CompactConvoAtTokens)
+		slog.Info("too small for compression", "ntok", ntok, "l", l, "atLength", atLen, "atTokens", atTok)
 		return entireConvo, nil
 	}
 
@@ -316,14 +316,10 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 		{Role: "system", Content: makeCompressionTemplate(compactionPrompt, templateData{e: cfg.E, Toolbox: tools})},
 		{Role: "user", Content: intro + "\n" + FormatConvo(i, l, chunk, keeper.Slice())},
 	}
-	if testing.Testing() {
-		println(compressionConvo.Top().Content)
-	}
 	cfg.Think = false
 	if len(cfg.E.Handlers) == 0 {
 		cfg.E.Handlers = append(cfg.E.Handlers, mllm.Print)
 	}
-	var outputConvo mllm.ChatMessages
 	for range 4 { // GENERATE, bounded tool loop (self-heals on errors)
 		var got mllm.ChatResponse
 		err := cfg.Run(ctx, compressionConvo)
@@ -368,38 +364,8 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 	got := compressionConvo.Top() // top is the summary
 	compressorMessage := *got.ToThreadMessage(CompressorName, threadID)
 	compressorMessage.Content += " [compressed]"
-	return append(outputConvo, compressorMessage), nil
+	return mllm.ChatMessages{compressorMessage}, nil
 }
-
-/* OLD:
-slog.Info("begin compaction", "size", len(convo))
-t1 := time.Now()
-defer func() { slog.Info("end compaction", "d", time.Since(t1).String()) }()
-startAt := 0
-if convo[0].Role == "system" {
-	// skip system message if used as P2
-	startAt = 1
-}
-llm2 := mllm.Default()
-llm2.Tools = nil // compactor needs no tools
-got, err := llm2.Get(ctx, mllm.Messages{
-	{Role: "system", Content: compactionPrompt},
-	{Role: "user", Content: FormatConvo(convo[startAt:])},
-}, false)
-if err != nil {
-	slog.Error("could not run compaction", "err", err)
-	return convo, nil // return full convo
-}
-if got.Message.Content == "" {
-	slog.Warn("no compression message", "got", got)
-	return convo, nil
-}
-// keep 0,1,2 add compaction
-convo = append(convo[:lower], *got.Message.ToThreadMessage("compactor", thread))
-slog.Info("COMPACTED", "compacted", convo.Top().Content)
-time.Sleep(time.Second * 2)
-return convo, nil*/
-//}
 
 // FormatConvo is for the compression routine, formats a small slice of messages into a single string
 //
