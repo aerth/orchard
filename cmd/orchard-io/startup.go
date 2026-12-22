@@ -124,7 +124,11 @@ func setup1() (ocfg orchard.Config, err error) {
 	outputOnly := ParsedFlags.outputOnly
 	envfile := ParsedFlags.eflag
 	if envfile == "" {
-		envfile = orchardenv.OrchardDir("env")
+		name := orchardenv.OrchardDir("env")
+		if _, err := os.Stat(name); err == nil {
+			envfile = name
+		}
+
 	}
 
 	if logwriter == nil {
