@@ -16,6 +16,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/aerth/orchard/pkg/rege"
 	"github.com/aerth/orchard/pkg/yoke"
@@ -387,10 +388,17 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 		return mllm.Tool{}, nil
 	}
 
-	description, params, requiredParamNames, features, err := parsePythonMetadata(scriptFilepath, string(contentBytes))
+	description, params, requiredParamNames,
+		features, err := parsePythonMetadata(scriptFilepath, string(contentBytes))
 	if errors.Is(err, ErrFeatureEnv) || errors.Is(err, ErrFeaturePath) {
 		slog.Debug("skipping tool", "err", err, "tool", toolName, "file", scriptFilepath)
 		return mllm.Tool{}, nil
+	}
+	if errors.Is(err, ErrToolUnsupported) {
+		slog.Warn("skipping tool", "err", err, "tool", toolName, "file", scriptFilepath)
+		time.Sleep(time.Second)
+		return mllm.Tool{}, nil
+
 	}
 	if err != nil {
 		return mllm.Tool{}, stackerr.Errorf("parse comment spec: %w", err)

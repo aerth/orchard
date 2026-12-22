@@ -20,6 +20,14 @@ import (
 	"github.com/aerth/orchard/pkg/orchardenv"
 )
 
+func SupportedFeatures() []string {
+	return []string{
+		"env", "path", "background", "database",
+		"thread_id", "bgdir", "jobs_list", "wait",
+		"job_id", "perm",
+	}
+}
+
 type Feature struct {
 	Name string // Feature: foo:bar baz => Name = "foo"
 	Args string // Feature: foo:bar baz => Args = "bar baz"
@@ -51,8 +59,9 @@ func (f Features) Names() []string {
 }
 
 var (
-	ErrFeaturePath = errors.New("executable not found in path")
-	ErrFeatureEnv  = errors.New("environment variable not present")
+	ErrFeaturePath     = errors.New("executable not found in path")
+	ErrFeatureEnv      = errors.New("environment variable not present")
+	ErrToolUnsupported = errors.New("tool is unsupported")
 )
 
 var allowUnsupported = os.Getenv("ORCHARD_ALLOW_UNSUPPORTED_FEATURES") == "1"
@@ -64,7 +73,7 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 	switch feature.Name {
 	default:
 		if !allowUnsupported && !slices.Contains(SupportedFeatures(), feature.Name) {
-			return stackerr.Errorf("unknown tool feature in %q: %s", filepath.Base(filename), feature.Name) // we cant silently ignore unknown features
+			return stackerr.Errorf("unknown tool feature in %q: %s %w", filepath.Base(filename), feature.Name, ErrToolUnsupported) // we cant silently ignore unknown features
 		}
 		return nil
 	case "path": // the tool requires a command to be in the path
@@ -119,10 +128,6 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 func dontSetPlainVar(s string) bool {
 	s = strings.ToLower(s)
 	return slices.Contains([]string{"path", "env", "job_id"}, s)
-}
-
-func SupportedFeatures() []string {
-	return []string{"env", "path", "background", "database", "thread_id", "bgdir", "jobs_list", "wait"}
 }
 
 // processFeature during tool run. argsmap is being modified
