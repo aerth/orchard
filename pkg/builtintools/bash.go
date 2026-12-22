@@ -10,6 +10,7 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"math/rand"
 	"os"
 	"os/exec"
 	"strings"
@@ -98,6 +99,7 @@ func runbash(ctx context.Context, cmdline string) (any, error) {
 			return nil, stackerr.Errorf("no bash guardian prompt found in this version")
 		}
 		for range 3 {
+			bashg.Options.Seed = rand.Int63()
 			got, err := bashg.Single(ctx,
 				bashguardprompt,
 				cmdline,
