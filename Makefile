@@ -28,12 +28,14 @@ docker:
 	test ! -d tmp/otools || git -C tmp/otools pull origin master
 	test -d tmp/otools/.git || git clone https://github.com/aerth/orchard-tools tmp/otools
 	docker build --network=host -t orchard .
-	@echo built container
+	@echo built container, run 'make dockertest' to try it out
+dockertest:
 	@test -f ~/.config/orchard/env || echo create ~/.config/orchard/env file to run quick docker test
 	@test ! -f ~/.config/orchard/env || docker run --network=host \
 		-v /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro \
 		--hostname "orchard-os" \
 		--env-file ~/.config/orchard/env \
+		-e ORCHARD_TOOLS=/home/username/src/otools \
 		-i \
 		orchard <<<"Tell me about this machine, environment. What programs are installed, etc"
 lint:
