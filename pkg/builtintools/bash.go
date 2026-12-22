@@ -85,6 +85,8 @@ var pathenv = func() []string {
 	return envs
 }()
 
+var logBashOutputs = os.Getenv("ORCHARD_LOG_BASH_OUTPUTS") == "1"
+
 // runbash is only used in run_bash tool ([BashTool]) [mllm.Tool.Exec] func
 // it uses bashguard, then runs bash.
 func runbash(ctx context.Context, cmdline string) (any, error) {
@@ -117,8 +119,10 @@ func runbash(ctx context.Context, cmdline string) (any, error) {
 	}
 	out := new(bytes.Buffer)
 	cmd := exec.CommandContext(ctx, "bash", "-c", cmdline)
-	//cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // TODO: should run_bash allow launching background processes?
-	cmd.Stdout = io.MultiWriter(out, log.Writer())
+	cmd.Stdout = out
+	if logBashOutputs {
+		cmd.Stdout = io.MultiWriter(out, log.Writer())
+	}
 	cmd.Stderr = cmd.Stdout
 	cmd.Env = pathenv
 	// show guard replies in single log line
