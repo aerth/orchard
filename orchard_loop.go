@@ -57,6 +57,7 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 
 	// generate new sticky system prompt for this run
 	if sfn != nil {
+		cfg.ToolNames = mllm.ToolNames(cfg.Toolbox)
 		sprompt, err = sfn(cfg.PromptType, cfg.StateConfig, cfg.PromptPackage)
 	}
 	if cfg.PromptPrefix != "" {
