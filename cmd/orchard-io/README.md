@@ -2,11 +2,35 @@
 
 agentic command line shell (stdin => stdout)
 
-- LLM_MODEL, LLM_HOST environmental variables
-- Uses optional ORCHARD_TOOLS, ORCHARD_DB, LLM_API_KEY, LLM_THINK
+- `LLM_MODEL`, `LLM_HOST`, `LLM_API_KEY` environmental variables
+- Uses optional ORCHARD_TOOLS, ORCHARD_DB, LLM_THINK
 - Reads ~/.config/orchard/env file
+- Command-line flags to customize behavior and printing options
 
 See also: [orchard-tui](https://github.com/aerth/orchard-tui).
+
+## Quick Start
+
+Clone the repository, run `make` to build the `orchard-io` command, then install to somewhere in `$PATH`.
+
+Then, either on the command-line or in `~/.config/orchard/env`, set the required environment variables.
+
+```bash
+export LLM_HOST=http://localhost:9931
+export LLM_MODEL=some-model
+export LLM_API_KEY=some-key
+export ORCHARD_TOOLS=~/src/otools
+export ORCHARD_DB=~/.local/state/orchard/orchard.db
+```
+
+```bash
+orchard-io <<<"what can i build with this library?"
+```
+
+>[!note]
+>If you have no tools configured, the agent will only be able to use the default `run_bash` tool, likely running `ls` and `cat` to read files.
+
+After reading a few files, the agent will have enough information to generate a response to stdout.
 
 ## How it works
 
@@ -20,7 +44,8 @@ Extensive command line flags are provided to customize the behavior and printing
 stdin => user message => llm message w/ tool call => tool => llm w/ tool call => tool => llm => stdout
 ```
 
-Plugs in to`$ORCHARD_DB` sqlite database for persistence, when using the `-db` boolean switch.
+>[!note]
+>To use `$ORCHARD_DB` sqlite database file for persistence, **add the `-db` boolean switch**.
 
 ## **Warnings**
 
