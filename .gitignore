@@ -17,3 +17,4 @@ NOTES.md
 private
 compile_commands.json
 testdata/mock
+__pycache__
