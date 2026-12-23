@@ -283,7 +283,7 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		// NORMAL DONE EXIT
 		//
 		// caller can nudge to return to work, that is out of scope for this loop
-		if len(caller.ToolCalls) == 0 || NoRunner || (cfg.LimitRounds > 0 && nround >= cfg.LimitRounds) {
+		if len(caller.ToolCalls) == 0 || NoRunner {
 			if cfg.FinishHook != nil {
 				cfg.FinishHook(convo) // with caller at top
 			}
