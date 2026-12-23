@@ -179,7 +179,7 @@ func Flags(sloglvl *slog.LevelVar) {
 	// hide usage
 	flag.BoolVar(&mllm.Defaults.HideUsageStats, "hide-usage", mllm.Defaults.HideUsageStats, "hide usage when usage is enabled")
 	flag.IntVar(&mllm.Defaults.TruncateLogToolOutChars, "hide-tools", mllm.Defaults.TruncateLogToolOutChars, "for printing, truncate tool output to this many chars. negative = infinite, zero = hidden")
-	flag.BoolVar(&NoRunner, "no-run", NoRunner, "experimental: for external tool runner, use --tool-fd")
+	flag.BoolVar(&NoRunner, "no-run", NoRunner, "experimental: for external tool runner, use --fd-tool")
 
 	// defaults
 	flag.Func("think", "think value, such as 'low' or 'none' or 'false', this is **not validated** before sending to llm", func(s string) error {

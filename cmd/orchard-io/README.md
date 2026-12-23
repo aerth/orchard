@@ -60,12 +60,12 @@ This example program is very basic, and also powerful.
 Start a multi-turn agentic run, piping the reasoning, fd 3 here, to a grey-colored output,
 redirecting stderr structured logs to jq -c, and teeing the final result for later.
 
-Without `--think-fd` flag, reasoning goes to stdout before content.
+Without `--fd-think` flag, reasoning goes to stdout before content.
 
-Without `--tool-fd` flag, tool calls are sent to stderr (json object)
+Without `--fd-tool` flag, tool calls are sent to stderr (json object)
 
 ```bash
-wow=$(orchard-io -v --think medium --think-newline --think-fd 3 3> >(sed 's/.*/\x1b[90m&\x1b[0m/' 1>&2) 2> >(jq -c 1>&2) <<<"hi" | tee -a /dev/tty)
+wow=$(orchard-io -v --think medium --think-newline --fd-think 3 3> >(sed 's/.*/\x1b[90m&\x1b[0m/' 1>&2) 2> >(jq -c 1>&2) <<<"hi" | tee -a /dev/tty)
 # logs begin..
 # reasoning is shown..
 # thinking stops and content is printed to /dev/tty
@@ -114,7 +114,7 @@ echo "$output" | glow
 ### Advanced use case: provide tool specs from toolbox, without running them
 
 ```bash
-orchard-io --no-run --tool-fd 3 3> >(jq -C) <<<"read README.md and summarize"
+orchard-io --no-run --fd-tool 3 3> >(jq -C) <<<"read README.md and summarize"
 ```
 
 Since --no-run is used, the last message is the tool call, which was sent to fd 3.
@@ -144,7 +144,7 @@ Everything is visible, separated, and $wow contains the final message.Content
 
 ```bash
 wow="$(orchard-io -v --think medium --think-newline --no-run \
-  --tool-fd 4 --think-fd 3 \
+  --fd-tool 4 --fd-think 3 \
   4> >(jq -C 1>&2) 3> >(sed 's/.*/\x1b[90m&\x1b[0m/' 1>&2) \
   2> >(jq -c 1>&2) <<<"hi, read testdata/testrand.txt" | tee -a /dev/tty)"
 ```

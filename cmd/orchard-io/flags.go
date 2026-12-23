@@ -74,7 +74,7 @@ func Flags() {
 	flag.StringVar(&userPrompt, "prompt", userPrompt, "prompt to use instead of reading stdin, may be a filepath if begins with / or ./ to read file")
 	flag.BoolVar(&ParsedFlags.genOnly, "generate", ParsedFlags.genOnly, "generate text completion from stdin, no tools, no loop, no think")
 	flag.BoolVar(&ParsedFlags.dbflag, "db", ParsedFlags.dbflag, "this program explicity requires this (boolean) '-db' flag before using $ORCHARD_DB sqlite database if env is set")
-	flag.BoolVar(&mllm.Defaults.ThinkNewline, "think-newline", mllm.Defaults.ThinkNewline, "add newline after think. since this is auto with think-fd flag, use --think-newline=false *after* that flag in the command line to disable")
+	flag.BoolVar(&mllm.Defaults.ThinkNewline, "think-newline", mllm.Defaults.ThinkNewline, "add newline after think. since this is auto with fd-think flag, use --think-newline=false *after* that flag in the command line to disable")
 
 	// flag funcs
 
