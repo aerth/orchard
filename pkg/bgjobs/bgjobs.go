@@ -337,7 +337,7 @@ Waiting:
 			switch {
 			case !isFinished:
 				time.Sleep(time.Second)
-				if i%2 == 0 {
+				if i%60 == 0 {
 					slog.Info("still waiting for job to finish", "job", jobID.String(), "since", time.Since(t1).String())
 				}
 			case isFinished:
