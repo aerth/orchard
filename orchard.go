@@ -268,6 +268,9 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		}
 		var caller mllm.ChatMessage
 		t2 := time.Now()
+		if ctx.Err() != nil {
+			return context.Cause(ctx) //
+		}
 		// generate, running all [mllm.StreamHandler] funcs
 		// see [odefaults.Generator] for default implementation
 		convo, caller, err = Custom.GeneratorFunc(ctx, cfg, convo)
@@ -277,8 +280,13 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 			}
 			return Errorf("%w", err)
 		}
+		if ctx.Err() != nil {
+			return context.Cause(ctx) //
+		}
 		convo = append(convo, caller)
-		Slog().Debug("stream complete", "convo_size", len(convo), "top_id", convo.Top().MessageID, "d", time.Since(t2), "since", time.Since(t1).String())
+		Slog().Debug("stream complete", "convo_size", len(convo),
+			"top_id", convo.Top().MessageID,
+			"d", time.Since(t2).String(), "started_run", time.Since(t1).String())
 
 		// NORMAL DONE EXIT
 		//
@@ -295,6 +303,9 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 			Slog().Info("running tools", "calls", len(calls), "convo_size", len(convo), "top", convo.Top())
 		}
 		for index := range calls { // might be multiple calls in one message
+			if ctx.Err() != nil {
+				return context.Cause(ctx) //
+			}
 			var toolouts mllm.ChatMessages
 			// add convo to toolrunner context
 			ctx2 := WithConvo(ctx, slices.Clone(convo))
@@ -310,11 +321,17 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 				return stackerr.Errorf("%w", err)
 			}
 			name := convo.Top().ToolName
+			if ctx.Err() != nil {
+				return context.Cause(ctx) //
+			}
 			cmd, hasToolHook := Custom.PostToolHookCommands[name]
 			if !hasToolHook && index == len(calls)-1 { // TODO: skip multi hook with multi tool call?
 				cmd, hasToolHook = Custom.PostToolHookCommands["*"]
 			}
 			if hasToolHook { // run linter/etc
+				if ctx.Err() != nil {
+					return context.Cause(ctx) //
+				}
 				convo, err = Custom.PostToolHookFunc(ctx, cfg, convo, cmd) // TODO: ctx2 here?
 				if err != nil {
 					if cfg.FinishHook != nil {
