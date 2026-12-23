@@ -8,7 +8,6 @@ import (
 	"io"
 	"log"
 	"log/slog"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aerth/mostly/stackerr"
+	"github.com/aerth/orchard/pkg/socommon"
 )
 
 // RunBashScript runs a script (stdin reader) using and returns stdout as a string
@@ -110,7 +110,7 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	emptyOutput := len(bytes.TrimSpace(outputBytes)) == 0
 	if !emptyOutput {
 		// have ct
-		ct = http.DetectContentType(outputBytes)
+		ct = socommon.DetectContentType(outputBytes)
 		if ct == "application/octet-stream" {
 			ct = ""
 		}
@@ -185,7 +185,7 @@ func RunPyStdin(ctx context.Context, stdin io.Reader, params RunParams) (string,
 	if EchoPython {
 		println(buf.String())
 	}
-	ct := http.DetectContentType(out.Bytes())
+	ct := socommon.DetectContentType(out.Bytes())
 	if params.NoCombinedStderr || strings.HasPrefix(ct, "image/") {
 		return out.String(), ct, nil
 	}
@@ -231,7 +231,7 @@ func RunLuaStdin(ctx context.Context, stdin io.Reader, params RunParams) (string
 	if EchoLua {
 		println(buf.String())
 	}
-	ct = http.DetectContentType(out.Bytes())
+	ct = socommon.DetectContentType(out.Bytes())
 	if strings.HasPrefix(ct, "image/") {
 		return out.String(), ct, nil // no stderr
 	}

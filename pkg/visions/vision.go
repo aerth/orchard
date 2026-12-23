@@ -2,13 +2,13 @@ package visions
 
 import (
 	"log/slog"
-	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard/pkg/rege"
+	"github.com/aerth/orchard/pkg/socommon"
 )
 
 // AttachImages scans text and adds images based on bracketed image path pattern
@@ -19,7 +19,7 @@ func AttachImages(m *mllm.Message) error {
 	paths := rege.FindImagePaths(v)
 	if len(paths) == 0 {
 		// handle raw image input stdin
-		if ct := http.DetectContentType([]byte(m.Content)); strings.HasPrefix(ct, "image/") {
+		if ct := socommon.DetectContentType([]byte(m.Content)); strings.HasPrefix(ct, "image/") {
 			slog.Debug("detected image", "content_type", ct, "size", len(m.Content))
 			b := []byte(m.Content)
 			m.Content = attached // must clear or reset

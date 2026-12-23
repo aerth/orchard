@@ -6,8 +6,9 @@ package main
 import (
 	"fmt"
 	"io"
-	"net/http"
 	"os"
+
+	"github.com/aerth/orchard/pkg/socommon"
 )
 
 func main() {
@@ -16,6 +17,6 @@ func main() {
 		println(err.Error())
 		os.Exit(1)
 	}
-	ct := http.DetectContentType(b)
+	ct := socommon.DetectContentType(b)
 	fmt.Println(ct)
 }
