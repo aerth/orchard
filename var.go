@@ -247,4 +247,4 @@ func Flags(sloglvl *slog.LevelVar) {
 		"forget tool outputs after this many messages, 0 to disable")
 }
 
-var ToolEphemeral = 10 // forget tool outputs after this many messagesa (<1 disables this)
+var ToolEphemeral = 0 // forget tool outputs after this many messagesa (<1 disables this)
