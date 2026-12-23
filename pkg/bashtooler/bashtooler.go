@@ -123,6 +123,9 @@ var (
 
 // ValidateCommand checks strings against dangerous patterns.
 func ValidateCommand(command string) error {
+	if strings.Contains(command, "-no-preserve-root") {
+		return stackerr.Errorf("Script denied. No removing files.")
+	}
 	if pipeExecRe.MatchString(command) {
 		return stackerr.Errorf("Script denied, reason: do not pipe curl to bash. Always prefer to inspect scripts.")
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
+	"github.com/aerth/orchard/pkg/bashtooler"
 	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/prompts"
 )
@@ -91,6 +92,9 @@ var logBashOutputs = os.Getenv("ORCHARD_LOG_BASH_OUTPUTS") == "1"
 // runbash is only used in run_bash tool ([BashTool]) [mllm.Tool.Exec] func
 // it uses bashguard, then runs bash.
 func runbash(ctx context.Context, cmdline string) (any, error) {
+	if err := bashtooler.ValidateCommand(cmdline); err != nil {
+		return nil, err
+	}
 	var guardreplies []string
 	{
 		bashg := LLM2()
