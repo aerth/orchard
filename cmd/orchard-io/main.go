@@ -285,6 +285,14 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 			input, err = os.ReadFile(userPrompt)
 		}
 	} else {
+		go func() {
+			for input == nil {
+				<-time.After(time.Second * 4)
+				if input == nil {
+					slog.Warn("still waiting for stdin")
+				}
+			}
+		}()
 		input, err = io.ReadAll(os.Stdin)
 	}
 	if err != nil {
