@@ -74,9 +74,6 @@ var ctxkeylock = ctxkey("compactor_lock")
 func isCompressed(convo mllm.ChatMessages) bool {
 	l := len(convo)
 	for i := range convo {
-		if i > 5 {
-			break
-		}
 		if convo[l-1-i].From == CompressorName {
 			return true
 		}
@@ -219,9 +216,6 @@ func (k *K) Keepers() mllm.ChatMessages {
 	}
 	k.keepersmu.Lock()
 	defer k.keepersmu.Unlock()
-	if slices.ContainsFunc(slice, func(s string) bool { return strings.EqualFold(s, "all") }) {
-		return k.convo
-	}
 	convo := slices.DeleteFunc(slices.Clone(k.convo), func(v mllm.ChatMessage) bool {
 		return !slices.ContainsFunc(slice, func(id string) bool {
 			return v.MessageID.String() == id || v.Role == "user" || v.Role == "system"
@@ -391,6 +385,11 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 	if summary == nil {
 		slog.Warn("compressor never produced a summary, keeping original chunk", "len", len(compressionConvo))
 		return chunk, nil // self-heal: return uncompressed chunk
+	}
+
+	isAll := slices.ContainsFunc(keeper.getSlice(), func(s string) bool { return strings.EqualFold(s, "all") })
+	if isAll {
+		return chunk, nil
 	}
 	compressorMessage := *summary.ToThreadMessage(CompressorName, threadID)
 	compressorMessage.Content += " [compressed]"
