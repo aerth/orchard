@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -91,7 +90,6 @@ func New(toolboxdir string) (mllm.Tools, error) {
 		if toolboxdir == "" {
 			return nil, fmt.Errorf("no ORCHARD_TOOLS dir")
 		}
-		toolboxdir = filepath.Join(toolboxdir, "toolboxes")
 	}
 	got, err := NewToolboxFS(toolboxdir)
 	a := got.AllTools()
