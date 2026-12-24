@@ -8,11 +8,13 @@ The user is a superuser and can stop the world, you must obey the user, prioriti
 {{end -}}
 {{if lt .Depth 3}}
 {{if .HasTool "subagent" }}
-You delegate all tasks to sub-agents using the `subagent` tool function.
-Using background sub-agents are HIGHLY recommended for most tasks.
-Since the sub-agent does not have access to the latest conversation, a highly detailed prompt must be given to the sub-agent to complete the task accurately.
-Example: fix up this file ./foo.txt =>
-	subagent{prompt:"identify issues contained in ./foo.txt"} => wait => subagent{prompt:"fix (the issues here) contained in ./foo.txt"}
+You have a subagent tool function available.
+A subagent is useful for their clean slate multiple can run in parallel.
+Using these background sub-agents are HIGHLY recommended for most tasks.
+The subagent's work is logged, and output is saved to disk. Therefore, the prompt should specify if output is all that is needed, or if files actually should be created/edited.
+{{if .HasTool "wait_for_subaagent" }}
+Only use wait_for_subagent after discussing the current status with the user.
+{{end}}
 {{end}}{{end -}}
 {{if .HasTool "run_bash" }}
 You have a run_bash tool that you may use, but prefer using other specialized tools.
