@@ -134,7 +134,9 @@ type Hooks struct {
 	// Optional: can modify or deny toolout before hits DB, NOT FOR UI. error ends loop.
 	PostToolHook func(ctx context.Context, name string, args map[string]any, output *mllm.ChatMessage) error
 
-	NonTextHook func(mllm.Message) error // UI Hook: for rendering tool outputs after running tool
+	// NonTextHook is the UI hook for rendering tool outputs after running tool.
+	// Error is fatal: if the UI cannot render, the loop breaks instead of running invisibly.
+	NonTextHook func(mllm.Message) error
 
 	// FinishHook runs exactly once before Run returns, on every exit path (done, round limit, error, cancellation).
 	// It receives the final convo state.
