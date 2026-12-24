@@ -265,11 +265,11 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) (err err
 		}
 		// generate
 		Slog().Debug("generating", "round", nround, "roles", convo.Roles(), "at", len(convo), "since", time.Since(t1).String())
-		if convo.Top().Role == "assistant" {
-			return Errorf("top is assistant")
-		}
 		if len(convo) == 0 {
 			return Errorf("threadreader: no convo for thread %s", cfg.E.ThreadID)
+		}
+		if convo.Top().Role == "assistant" {
+			return Errorf("top is assistant")
 		}
 		var caller mllm.ChatMessage
 		t2 := time.Now()
