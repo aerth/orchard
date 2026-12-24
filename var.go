@@ -96,8 +96,11 @@ func ExtendedFlags() {
 				got, ok := socommon.PeekFlag("-thread")
 				if ok {
 					parsed, err := uuid.Parse(got)
-					if err != nil {
-						return Errorf("parsing arg: %w", err)
+					if err != nil { // not a uuid, use ThreadHasher like --thread flag from mllm package
+						if mllm.ThreadHasher == nil {
+							return Errorf("parsing arg: %w", err)
+						}
+						parsed = mllm.ThreadHasher(got)
 					}
 					id = parsed
 
@@ -135,9 +138,12 @@ func ExtendedFlags() {
 			{ // peek --thread flag
 				got, ok := socommon.PeekFlag("-thread")
 				if ok {
-					id, err := uuid.Parse(got) // TODO: should not panic? flag parse?
-					if err != nil {
-						return Errorf("parsing arg: %v", err)
+					id, err := uuid.Parse(got)
+					if err != nil { // not a uuid, use ThreadHasher like --thread flag from mllm package
+						if mllm.ThreadHasher == nil {
+							return Errorf("parsing arg: %v", err)
+						}
+						id = mllm.ThreadHasher(got)
 					}
 					oldID = id
 
