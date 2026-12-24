@@ -160,7 +160,7 @@ func addParam(filename string, after string, requiredArgs *[]string) (OrchParam,
 		bracketContent := rem[bkidx:]
 		paramDesc = strings.TrimSpace(rem[:bkidx]) // desc
 		rem = ""
-		if n := parseBracketWord(bracketContent, &param); n == 0 {
+		if n := parseBracketWord(filename, bracketContent, &param); n == 0 {
 			slog.Warn("no bracket words were found in tool script", "file", filename, "param", paramName)
 		}
 		if param.IsRequired {
@@ -174,7 +174,7 @@ func addParam(filename string, after string, requiredArgs *[]string) (OrchParam,
 	return param, true
 }
 
-func parseBracketWord(bracketContents string, param *OrchParam) int {
+func parseBracketWord(filename string, bracketContents string, param *OrchParam) int {
 	ss := rege.BracketTags(bracketContents)
 	n := 0
 	if len(ss) == 0 {
@@ -204,7 +204,7 @@ func parseBracketWord(bracketContents string, param *OrchParam) int {
 		case "array", "list":
 			param.Type[0] = "array"
 		default:
-			slog.Warn("unknown bracket word in tool script", "word", bracketContent)
+			slog.Warn("unknown bracket word in tool script", "word", bracketContent, "param_name", param.Name, "file", filepath.Base(filename))
 			n--
 		}
 	}
