@@ -136,7 +136,9 @@ type Hooks struct {
 
 	NonTextHook func(mllm.Message) error // UI Hook: for rendering tool outputs after running tool
 
-	FinishHook func(fullconvo mllm.ChatMessages) // UI Hook: after [Create] is finished with all rounds
+	// FinishHook runs exactly once before Run returns, on every exit path (done, round limit, error, cancellation).
+	// It receives the final convo state.
+	FinishHook func(fullconvo mllm.ChatMessages)
 }
 
 var sleepBetween time.Duration // for testing
@@ -198,9 +200,6 @@ func defaultPreround(ctx context.Context, cfg *Config, nround int, convo mllm.Ch
 		case <-time.After(sleepBetween):
 			// ok
 		case <-ctx.Done():
-			if cfg.FinishHook != nil {
-				cfg.FinishHook(convo)
-			}
 			return context.Cause(ctx)
 		}
 	}
@@ -210,7 +209,11 @@ func defaultPreround(ctx context.Context, cfg *Config, nround int, convo mllm.Ch
 // runConvo runs the main orchard loop, using cfg [Config.Normalized] until a final message (one with no tool calls) is generated.
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
-func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
+func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) (err error) {
+	// FinishHook is guaranteed to run exactly once before runConvo returns, on every exit path.
+	if cfg.FinishHook != nil {
+		defer func() { cfg.FinishHook(convo) }()
+	}
 	if len(cfg.E.Handlers) == 0 && !cfg.E.StreamWriter.IsEmpty() {
 		cfg.E.Handlers = append(cfg.E.Handlers, cfg.E.StreamWriter.New())
 	}
@@ -226,7 +229,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	} else {
 		cfg.E.Tools = nil
 	}
-	var err error
 	Slog().Debug("starting orchard loop", "max", cfg.LimitRounds, "max_history", cfg.LimitHistory, "think", cfg.Think, "at", len(convo))
 	t1 := time.Now()
 	if cfg.PreRound == nil {
@@ -262,9 +264,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 			return Errorf("top is assistant")
 		}
 		if len(convo) == 0 {
-			if cfg.FinishHook != nil {
-				cfg.FinishHook(convo)
-			}
 			return Errorf("threadreader: no convo for thread %s", cfg.E.ThreadID)
 		}
 		var caller mllm.ChatMessage
@@ -276,9 +275,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		// see [odefaults.Generator] for default implementation
 		convo, caller, err = Custom.GeneratorFunc(ctx, cfg, convo)
 		if err != nil {
-			if cfg.FinishHook != nil {
-				cfg.FinishHook(convo) // no caller at top
-			}
 			return Errorf("%w", err)
 		}
 		if ctx.Err() != nil {
@@ -293,9 +289,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 		//
 		// caller can nudge to return to work, that is out of scope for this loop
 		if len(caller.ToolCalls) == 0 || NoRunner {
-			if cfg.FinishHook != nil {
-				cfg.FinishHook(convo) // with caller at top
-			}
 			return nil
 		}
 		// RUN TOOLS
@@ -316,9 +309,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 			Slog().Debug(fmt.Sprintf("tool call %d/%d complete, convo is now", index+1, len(calls)),
 				"size", len(convo), "top_id", convo.Top().MessageID)
 			if err != nil {
-				if cfg.FinishHook != nil {
-					cfg.FinishHook(convo)
-				}
 				return stackerr.Errorf("%w", err)
 			}
 			name := convo.Top().ToolName
@@ -335,9 +325,6 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 				}
 				convo, err = Custom.PostToolHookFunc(ctx, cfg, convo, cmd) // TODO: ctx2 here?
 				if err != nil {
-					if cfg.FinishHook != nil {
-						cfg.FinishHook(convo)
-					}
 					return stackerr.Errorf("%w", err)
 				}
 			}
@@ -346,8 +333,5 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) error {
 	}
 
 	// LIMIT WAS REACHED, YIELD
-	if cfg.FinishHook != nil {
-		cfg.FinishHook(convo)
-	}
 	return nil
 }
