@@ -162,7 +162,7 @@ func (cfg Config) GormThreadReader(ctx context.Context, threadID uuid.UUID) (con
 		cfg.LimitHistory = defaults.LimitHistory
 	}
 	if cfg.LimitHistory == 0 {
-		cfg.LimitHistory = 100 // use limit for gorm
+		cfg.LimitHistory = 100 // NOTE: use limit only for gorm
 	}
 	got, err := unstable{}.GormThreadReader(ctx, cfg.DB, cfg.E.ThreadID, cfg.LimitHistory)
 	if err != nil {
@@ -208,6 +208,8 @@ func defaultPreround(ctx context.Context, cfg *Config, nround int, convo mllm.Ch
 	return nil
 }
 
+var trimThinking = os.Getenv("ORCHARD_TRIM_THINK") == "1"
+
 // runConvo runs the main orchard loop, using cfg [Config.Normalized] until a final message (one with no tool calls) is generated.
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
@@ -237,7 +239,7 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) (err err
 	if cfg.PreRound == nil {
 		cfg.PreRound = defaultPreround
 	}
-	if true {
+	if trimThinking {
 		l := len(convo)
 		for i := range convo {
 			if i < l-3 {
@@ -309,12 +311,12 @@ func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) (err err
 			// run the tool call
 			toolouts, err = Custom.ToolRunnerFunc(ctx2, cfg, caller, index)
 			convo = append(convo, toolouts...)
+			name := toolouts.Top().ToolName
 			Slog().Debug(fmt.Sprintf("tool call %d/%d complete, convo is now", index+1, len(calls)),
-				"size", len(convo), "top_id", convo.Top().MessageID)
+				"size", len(convo), "top_id", convo.Top().MessageID, "tool", name)
 			if err != nil {
 				return stackerr.Errorf("%w", err)
 			}
-			name := convo.Top().ToolName
 			if ctx.Err() != nil {
 				return context.Cause(ctx) //
 			}
