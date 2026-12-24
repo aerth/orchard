@@ -1,6 +1,7 @@
 package compression_test
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -8,10 +9,13 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"time"
+	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard"
 	"github.com/aerth/orchard/pkg/compression"
+	"github.com/aerth/orchard/pkg/orchardenv"
 )
 
 //nogo:embed test.convo.big.json
@@ -23,10 +27,15 @@ func TestCompression(t *testing.T) {
 		t.SkipNow()
 		return
 	}
+	if err := orchardenv.LoadEnv(""); err != nil {
+		t.Fatal(err)
+	}
 	cfg := orchard.Config{
 		E: mllm.Default(),
 		//	mllm.Tools: nil,
 	}
+	cfg.E.Tools = nil
+	cfg.Toolbox = []mllm.Tool{}
 	if err := cfg.E.ValidateConfig(false); err != nil {
 		t.Skip(err)
 		return
@@ -45,6 +54,11 @@ func TestCompression(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for i := range convo {
+		if convo[i].MessageID == uuid.Nil() {
+			convo[i].MessageID = uuid.New()
+		}
+	}
 	mllm.Defaults.KeepAlive = 0
 	t.Run(fmt.Sprintf("should-immediately-compact-%d", len(convo)), func(t *testing.T) {
 		ctx := t.Context()
@@ -56,14 +70,20 @@ func TestCompression(t *testing.T) {
 		ntoken1 := 0
 		if u := convo.TopRole("assistant").Usage; u != nil && u.TotalTokens != nil {
 			ntoken1 = *u.TotalTokens
+		} else {
+			ntoken1 = countTokens(convo) // not accurate
 		}
+		ctx, cancel := context.WithTimeout(ctx, time.Second*60)
 		got, err := compression.V1(ctx, convo)
+		cancel()
 		if err != nil {
 			t.Fatalf("%+v", err)
 		}
 		ntoken2 := 0
 		if u := got.TopRole("assistant").Usage; u != nil && u.TotalTokens != nil {
 			ntoken2 = *u.TotalTokens // not accurate
+		} else {
+			ntoken2 = countTokens(got)
 		}
 		slog.Info("compressed", "l", l, "newlen", len(got), "was", ntoken1, "tokens", ntoken2)
 
@@ -80,4 +100,17 @@ func TestCompression(t *testing.T) {
 		}
 		_ = os.WriteFile("tmp/convo.tmp.json", b, 0o644)
 	})
+}
+
+func countTokens(convo mllm.ChatMessages) int {
+	var nchar int
+	for _, v := range convo {
+		nchar += len(v.Content)
+		nchar += len(v.Reasoning)
+		for _, call := range v.ToolCalls {
+			nchar += len(call)
+		}
+	}
+	ntokens := nchar / 4
+	return ntokens
 }

@@ -175,6 +175,7 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 		slog.Info("compression came back empty, should delete thread instead")
 		return entireConvo, Errorf("could not compress")
 	}
+	slices.Reverse(newconvo)
 	return newconvo, nil
 }
 
@@ -233,6 +234,10 @@ func (k *K) Keepers() mllm.ChatMessages {
 func (k *K) Slice() []string {
 	k.keepersmu.Lock()
 	defer k.keepersmu.Unlock()
+	return k.getSlice()
+}
+
+func (k *K) getSlice() []string {
 	return slices.Collect(maps.Keys(k.keepers))
 }
 
@@ -245,7 +250,7 @@ func (k *K) keepExec(ctx context.Context, args map[string]any) (any, error) {
 	defer k.keepersmu.Unlock()
 	slog.Info("compressor wants to keep", "arg", arg)
 	k.keep(arg)
-	msg := k.Slice()
+	msg := k.getSlice()
 	return fmt.Sprintf("Currently keeping: %q", msg), nil
 }
 
@@ -273,9 +278,11 @@ func makeCompressionTemplate(tpl *template.Template, data templateData) string {
 }
 
 // compactChunk should be goroutine-safe, may omit,keep,or summarize messages
-func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMessages, handlers ...mllm.StreamHandler) (mllm.ChatMessages, error) {
+//
+// returns 1 to 5 messages
+func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro string, chunk mllm.ChatMessages, handlers ...mllm.StreamHandler) (mllm.ChatMessages, error) {
 	if len(chunk) == 0 {
-		slog.Warn("compactChunk given empty chunk", "i", i, "l", l, "intro", intro)
+		slog.Warn("compactChunk given empty chunk", "i", chunkIndex, "l", totalConvoBigLen, "intro", intro)
 		return nil, nil
 	}
 	if isCompressed(chunk) {
@@ -314,7 +321,7 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 	//cfg.E.StreamWriter = mllm.W1{Writer: io.Discard}
 	compressionConvo := mllm.ChatMessages{
 		{Role: "system", Content: makeCompressionTemplate(compactionPrompt, templateData{e: cfg.E, Toolbox: tools})},
-		{Role: "user", Content: intro + "\n" + FormatConvo(i, l, chunk, keeper.Slice())},
+		{Role: "user", Content: intro + "\n" + FormatConvo(chunkIndex, totalConvoBigLen, chunk, keeper.Slice())},
 	}
 	cfg.Think = false
 	if len(cfg.E.Handlers) == 0 {
@@ -327,14 +334,15 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 			slog.Error("could not run compaction", "err", err)
 			return chunk, err // return full convo
 		}
-		if got.Message.Content == "" {
-			slog.Warn("no compression message", "got", got)
-			return chunk, nil
-		}
 		compressionConvo = append(compressionConvo, *got.Message.ToChatMessage(CompressorName))
 		hasTools := len(got.Message.ToolCalls) != 0
+		if !hasTools {
+			// no tool calls: we have our summary, break out
+			break
+		}
+		// tool calls were made (e.g. keep_message): process them and continue
+		// the loop so the model produces a final summary without tool calls
 		for _, tc := range got.Message.ToolCalls {
-
 			var call mllm.Call[map[string]any]
 			err = json.Unmarshal(tc, &call)
 			if err != nil {
@@ -349,7 +357,7 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 			if testing.Testing() {
 				time.Sleep(time.Second)
 			}
-			toolout := mllm.ReplyTool(call, out.(string)) // keepExec gives string
+			toolout := mllm.ReplyTool(call, out.(string)) // keepExec gives string, meant only for compressor.
 			compressionConvo = append(compressionConvo, *toolout.ToChatMessage(CompressorName))
 			if fn := cfg.NonTextHook; fn != nil {
 				if err := fn(toolout); err != nil {
@@ -357,14 +365,21 @@ func compactChunk(ctx context.Context, i, l int, intro string, chunk mllm.ChatMe
 				}
 			}
 		}
-		if !hasTools {
-			break
-		}
+	}
+	compressionConvo = slices.DeleteFunc(compressionConvo,
+		func(v mllm.ChatMessage) bool {
+			return v.From == CompressorName && v.Content == "" // remove empty compressor messages
+		})
+	for i := range compressionConvo {
+		compressionConvo[i].ToolCalls = nil // remove keep_message calls
+	}
+	if len(compressionConvo) == 0 {
+		return chunk, nil
 	}
 	got := compressionConvo.Top() // top is the summary
 	compressorMessage := *got.ToThreadMessage(CompressorName, threadID)
 	compressorMessage.Content += " [compressed]"
-	return mllm.ChatMessages{compressorMessage}, nil
+	return append(keeper.Keepers(), mllm.ChatMessages{compressorMessage}...), nil
 }
 
 // FormatConvo is for the compression routine, formats a small slice of messages into a single string
