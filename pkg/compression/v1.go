@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"text/template"
@@ -220,7 +221,7 @@ func (k *K) Keepers() mllm.ChatMessages {
 	}
 	k.keepersmu.Lock()
 	defer k.keepersmu.Unlock()
-	if slices.Contains(slice, "all") {
+	if slices.ContainsFunc(slice, func(s string) bool { return strings.EqualFold(s, "all") }) {
 		return k.convo
 	}
 	convo := slices.DeleteFunc(slices.Clone(k.convo), func(v mllm.ChatMessage) bool {
