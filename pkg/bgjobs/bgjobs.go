@@ -193,7 +193,7 @@ func (j JobState) run(execFn func(ctx context.Context, args json.RawMessage) (an
 			j.Cancel(stackerr.Errorf("panic: %v", r))
 		}
 		j.Cancel(ErrFinishedOK)
-		_, _ = os.Create(finishFile) // for wait-for-job flag command [WaitForJobs]
+		_ = os.WriteFile(finishFile, fmt.Appendf(nil, "%d", time.Now().Unix()), 0o644) // for wait-for-job flag command [WaitForJobs]
 		slog.Info("done with background job", "id", j.JobID, "name", j.Name, "d", time.Since(t1).Truncate(time.Second).String(), "name", j.Name)
 	}()
 	outputFile := j.OutputFile()
