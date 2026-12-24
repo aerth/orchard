@@ -44,9 +44,15 @@ func Flags() {
 		"compress conversation after it grows to n messages (default 0 disable)")
 	flag.IntVar(&CompactConvoAtTokens, "autocompress", CompactConvoAtTokens,
 		"compress conversation after it grows to n tokens (default 0 disable)")
+	flag.IntVar(&ChunkSize, "compression-chunk", ChunkSize,
+		"number of messages compressed per chunk (default 5)")
 }
 
 const CompressorName = "compressor"
+
+// ChunkSize is the number of conversation messages compressed per chunk.
+// Can be changed at runtime; all uses within this package reference it.
+var ChunkSize = 5
 
 func topTokens(convo mllm.ChatMessages) int {
 	l := len(convo)
@@ -125,21 +131,12 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 		slog.Info("already compressed recently") // TODO: allow
 		return entireConvo, nil
 	}
-	const chunksize = 5
-	upper := l - chunksize // L 9 - 5 => 4
-	lower := chunksize
-	if upper < lower {
-		slog.Warn("TODO: compression", "upper", upper, "lower", lower, "l", l)
-		return entireConvo, nil
-	}
-	if l <= chunksize {
-		slog.Warn("TODO: compression", "upper", upper, "lower", lower, "l", l, "chunkSize", chunksize)
-		return entireConvo, nil
-	}
+	chunksize := ChunkSize
 	var newconvo mllm.ChatMessages
 	var err error
 	skipTop := 3
-	for b := l - skipTop - chunksize; b >= 0; b -= chunksize {
+	latest3 := entireConvo.TopN(3)
+	for b := l - 1 - skipTop - chunksize; b >= 0; b -= chunksize {
 		slog.Info("compressing", "b", b, "e", b+chunksize, "l", l)
 		e := min(b+chunksize, l) // -1 to keep tip
 		chunk := entireConvo[b:e]
@@ -177,6 +174,7 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 		return entireConvo, Errorf("could not compress")
 	}
 	slices.Reverse(newconvo)
+	newconvo = append(newconvo, latest3...)
 	return newconvo, nil
 }
 
