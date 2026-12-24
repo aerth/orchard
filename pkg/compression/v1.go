@@ -335,9 +335,13 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 			return chunk, err // return full convo
 		}
 		compressionConvo = append(compressionConvo, *got.Message.ToChatMessage(CompressorName))
+		// check if we have a summary (non-empty content, no tool calls)
+		hasSummary := got.Message.Content != "" && len(got.Message.ToolCalls) == 0
 		hasTools := len(got.Message.ToolCalls) != 0
+		if hasSummary {
+			break
+		}
 		if !hasTools {
-			// no tool calls: we have our summary, break out
 			break
 		}
 		// tool calls were made (e.g. keep_message): process them and continue
@@ -376,8 +380,20 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 	if len(compressionConvo) == 0 {
 		return chunk, nil
 	}
-	got := compressionConvo.Top() // top is the summary
-	compressorMessage := *got.ToThreadMessage(CompressorName, threadID)
+	// find the final summary: last non-empty compressor message without tool calls
+	var summary *mllm.ChatMessage
+	for i := len(compressionConvo) - 1; i >= 0; i-- {
+		m := compressionConvo[i]
+		if m.From == CompressorName && m.Content != "" && len(m.ToolCalls) == 0 {
+			summary = &compressionConvo[i]
+			break
+		}
+	}
+	if summary == nil {
+		slog.Warn("compressor never produced a summary, keeping original chunk", "len", len(compressionConvo))
+		return chunk, nil // self-heal: return uncompressed chunk
+	}
+	compressorMessage := *summary.ToThreadMessage(CompressorName, threadID)
 	compressorMessage.Content += " [compressed]"
 	return append(keeper.Keepers(), mllm.ChatMessages{compressorMessage}...), nil
 }
