@@ -193,8 +193,8 @@ func Flags(sloglvl *slog.LevelVar) {
 		return nil
 	})
 
-	flag.IntVar(&defaults.LimitHistory, "limit-history", defaults.LimitHistory, "limit history (convo) given to llm")
-	flag.IntVar(&defaults.LimitRounds, "limit-rounds", defaults.LimitRounds, "limit rounds (turns) in the loop (-1 infinite)")
+	flag.IntVar(&defaults.LimitHistory, "limit-history", defaults.LimitHistory, "limit convo history (number of messages) when sending to llm")
+	flag.IntVar(&defaults.LimitRounds, "limit-rounds", defaults.LimitRounds, "limit rounds (turns) in the Run loop (-1 infinite)")
 	flag.DurationVar(&sleepBetween, "slow", sleepBetween, "sleep between turns (default 0 disabled)")
 	flag.Func("c", "config file path (yaml)", orchardyml.Flag)
 
