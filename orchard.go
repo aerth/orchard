@@ -212,6 +212,7 @@ func defaultPreround(ctx context.Context, cfg *Config, nround int, convo mllm.Ch
 //
 // All output is managed by using Hooks, for example [Config.PreTextHook]  [Config.NonTextHook]
 func runConvo(ctx context.Context, cfg Config, convo mllm.ChatMessages) (err error) {
+	convo = slices.Clone(convo) // clone before ephemeral in-place mutations
 	// FinishHook is guaranteed to run exactly once before runConvo returns, on every exit path.
 	if cfg.FinishHook != nil {
 		defer func() { cfg.FinishHook(convo) }()
