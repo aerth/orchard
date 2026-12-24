@@ -120,17 +120,18 @@ type Hooks struct {
 	// UI hook (for example, insert new pending message to switch [mllm.StreamHandler] to)
 	PreTextHook func() error
 
-	// Edit full Convo Hook EXPERIMENTAL (for example, compaction/compression)
+	// Edit full Convo Hook (modifies convo permanently, for example, context compression)
 	PreTextHookEditP1 func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error)
-	// AfterCompress is called after PreTextHookEditP1 is called, not necessarily if compression actually occured.
+
+	// AfterCompress UI hook, is called after PreTextHookEditP1 is called, not necessarily if compression actually occured.
 	AfterCompress func(convo mllm.ChatMessages)
 
-	// Edit post-truncated Convo Hook EXPERIMENTAL (for example, compaction/compression)
+	// Edit post-truncated Convo Hook (final tweak on the exact limited convo sent to API, has no lasting effect on next-rounds)
 	PreTextHookEditP2 func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error)
 
 	// Optional: can modify or deny toolcall
 	PreToolHook func(ctx context.Context, name string, args map[string]any) error
-	// Optional: can modify or deny toolout before DB, NOT FOR UI
+	// Optional: can modify or deny toolout before hits DB, NOT FOR UI. error ends loop.
 	PostToolHook func(ctx context.Context, name string, args map[string]any, output *mllm.ChatMessage) error
 
 	NonTextHook func(mllm.Message) error // UI Hook: for rendering tool outputs after running tool
