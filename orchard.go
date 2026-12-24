@@ -123,7 +123,7 @@ type Hooks struct {
 	// Edit full Convo Hook (modifies convo permanently, for example, context compression)
 	PreTextHookEditP1 func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error)
 
-	// AfterCompress UI hook, is called after PreTextHookEditP1 is called, not necessarily if compression actually occured.
+	// AfterCompress UI hook, called after PreTextHookEditP1 actually modified the convo (compression occurred).
 	AfterCompress func(convo mllm.ChatMessages)
 
 	// Edit post-truncated Convo Hook (final tweak on the exact limited convo sent to API, has no lasting effect on next-rounds)
