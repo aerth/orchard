@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -368,16 +369,27 @@ func closeDB2(db *gorm.DB) {
 }
 
 func printJobOuput(_ context.Context, jobID uuid.UUID) error {
-	bgdir := filepath.Join(bgjobs.BGDir(), jobID.String())
-	startedFile := filepath.Join(bgdir, "started.txt")
-	if _, err := os.Stat(startedFile); err == nil {
-		fmt.Println("job is still running, try tail log file if it exists in:", bgdir)
+	jobdir := filepath.Join(bgjobs.BGDir(), jobID.String())
+	if _, err := os.Stat(jobdir); err != nil {
+		fmt.Printf("Error: job directory not found: %v\n", err)
 		return nil
 	}
-	output, err := os.ReadFile(filepath.Join(bgdir, "output.txt"))
+	{
+		startedFile := filepath.Join(jobdir, "started.txt")
+		if _, err := os.Stat(startedFile); err != nil {
+			fmt.Printf("Error: started.txt file not found. Job may not have started yet.")
+			fmt.Println("Try tail log file if it exists in job dir:", jobdir)
+			return nil
+		}
+	}
+	output, err := os.ReadFile(filepath.Join(jobdir, "output.txt"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		fmt.Printf("Error: could not read output.txt file: %v\n", err)
+		fmt.Println("Try tail log file if it exists in job dir:", jobdir)
+	}
 	if err != nil {
 		fmt.Println("Error: job is no longer running, but no output was found.")
-		fmt.Println("try tail log file if it exists in:", bgdir)
+		fmt.Println("Try tail log file if it exists in job dir:", jobdir)
 	}
 	fmt.Println(string(output))
 	return nil
