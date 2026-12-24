@@ -18,3 +18,4 @@ private
 compile_commands.json
 testdata/mock
 __pycache__
+trash
