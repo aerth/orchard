@@ -213,7 +213,7 @@ func (j JobState) StartedFile() string {
 }
 
 func (j JobState) OutputFile() string {
-	outputFile := filepath.Join(bgdir, j.JobID.String(), "output.json")
+	outputFile := filepath.Join(bgdir, j.JobID.String(), "output.txt")
 	return outputFile
 }
 
