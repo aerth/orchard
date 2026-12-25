@@ -190,6 +190,9 @@ func parseBracketWord(filename string, bracketContents string, param *OrchParam)
 			param.IsRequired = (bracketContent == "required")
 			continue
 		}
+		if len(bracketContent) == 0 || bracketContent[0] == '[' {
+			continue
+		}
 		switch bracketContent {
 		case "hidden":
 			param.isSynthetic = true
