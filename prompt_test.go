@@ -92,6 +92,7 @@ func TestPrompt(t *testing.T) {
 			}
 			ocfg.PromptType = 0
 		})
+		fmt.Printf("got: %q", got)
 		if !strings.HasPrefix(got, ran0) {
 			t.Fatal("oops1")
 		}
