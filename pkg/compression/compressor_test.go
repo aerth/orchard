@@ -24,7 +24,7 @@ import (
 func TestCompression(t *testing.T) {
 	t.Chdir("../../")
 	if os.Getenv("ORCHARD_TEST_COMPRESSION") == "" {
-		t.SkipNow()
+		t.Skip("skipping compressiong test: env missing: ORCHARD_TEST_COMPRESSION")
 		return
 	}
 	if err := orchardenv.LoadEnv(""); err != nil {
