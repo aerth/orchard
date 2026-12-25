@@ -18,9 +18,6 @@ import (
 	"github.com/aerth/orchard/pkg/orchardenv"
 )
 
-//nogo:embed test.convo.big.json
-//var testconvo string
-
 func TestCompression(t *testing.T) {
 	t.Chdir("../../")
 	if os.Getenv("ORCHARD_TEST_COMPRESSION") == "" {
