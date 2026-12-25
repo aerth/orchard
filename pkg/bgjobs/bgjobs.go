@@ -336,7 +336,11 @@ Waiting:
 
 			switch {
 			case !isFinished:
-				time.Sleep(time.Second)
+				select {
+				case <-time.After(time.Second):
+				case <-ctx.Done():
+					return context.Cause(ctx)
+				}
 				if i%60 == 0 {
 					slog.Info("still waiting for job to finish", "job", jobID.String(), "since", time.Since(t1).String())
 				}

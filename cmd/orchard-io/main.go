@@ -38,6 +38,8 @@ var runmode = struct {
 	Compression    bool
 	PrintJobs      bool
 	PrintPrompt    bool
+	PrintTools     bool
+	VerifyTools    bool
 	PrintJobOutput uuid.UUID
 }{}
 
@@ -221,6 +223,13 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 	case runmode.PrintModel:
 		fmt.Println(client.E.Model)
 		return nil
+	case runmode.PrintTools:
+		for _, t := range client.Toolbox {
+			_ = json.NewEncoder(os.Stdout).Encode(t)
+		}
+		return nil
+	case runmode.VerifyTools:
+		return verifyTools(client)
 	case runmode.PrintBGDir:
 		fmt.Println(bgjobs.BGDir())
 		return nil

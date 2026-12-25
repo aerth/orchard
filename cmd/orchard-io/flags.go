@@ -47,6 +47,8 @@ func Flags() {
 	flag.BoolVar(&ParsedFlags.outputOnly, "output-only", false, "only print output, no think/usage/tool calls")
 	flag.BoolVar(&runmode.PrintBGDir, "print-bgdir", false, "print the background job directory and exit")
 	flag.BoolVar(&runmode.PrintModel, "print-model", false, "print the model name and exit")
+	flag.BoolVar(&runmode.PrintTools, "print-tools", false, "print the available tools as json and exit")
+	flag.BoolVar(&runmode.VerifyTools, "verify-tools", false, "verify tools (orchard.yml, ORCHARD_TOOLS) and exit. exit code 0=ok 1=error, prints only errors")
 	flag.BoolVar(&runmode.PrintJobs, "print-jobs", false, "print the current jobs and exit")
 	flag.BoolVar(&runmode.PrintPrompt, "print-system", runmode.PrintPrompt, "print the request and exit before performing it")
 	flag.Func("print-job-output", "print the output of a finished job", bs2(runmode.PrintJobOutput.UnmarshalText))
