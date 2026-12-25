@@ -4,17 +4,21 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard/pkg/rege"
 	"github.com/aerth/orchard/pkg/socommon"
 )
 
+var NoImages = os.Getenv("NO_IMAGE_ATTACH") != ""
+
 // AttachImages scans text and adds images based on bracketed image path pattern
 //
 // Example: "No, the button is still weird looking. [/path/to/screenshot.png] see?"
 func AttachImages(m *mllm.Message) error {
+	if NoImages {
+		return nil
+	}
 	v := m.Content
 	paths := rege.FindImagePaths(v)
 	if len(paths) == 0 {
@@ -34,10 +38,13 @@ func AttachImages(m *mllm.Message) error {
 var attached = "" // can set with -X flag
 
 func AttachImagesPaths(paths []string, m *mllm.Message) error {
+	if NoImages {
+		return nil
+	}
 	for _, v := range paths {
 		b, err := os.ReadFile(v)
 		if err != nil {
-			slog.Error("attach image", "err", err)
+			slog.Warn("ignoring attach image", "err", err)
 			//go global.SendFunc(stackerr.Errorf("%w", err))
 			return nil
 
@@ -45,8 +52,6 @@ func AttachImagesPaths(paths []string, m *mllm.Message) error {
 		}
 		m.Images = append(m.Images, b)
 		slog.Info("found image")
-		time.Sleep(time.Second)
-
 	}
 	return nil
 }
