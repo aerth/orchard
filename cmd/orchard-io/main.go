@@ -35,6 +35,7 @@ var runmode = struct {
 	WaitForBG      string
 	PrintBGDir     bool
 	PrintModel     bool
+	Compression    bool
 	PrintJobs      bool
 	PrintPrompt    bool
 	PrintJobOutput uuid.UUID
@@ -212,6 +213,11 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 
 	// switch mode for print-and-exit things
 	switch {
+	case runmode.Compression:
+		// proceed
+		client.PreTextHookEditP2 = func(ctx context.Context, convo mllm.ChatMessages) (mllm.ChatMessages, error) {
+			return nil, bgjobs.ErrFinishedOK
+		}
 	case runmode.PrintModel:
 		fmt.Println(client.E.Model)
 		return nil
@@ -287,11 +293,9 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 		}
 	} else {
 		go func() {
-			for input == nil {
-				<-time.After(time.Second * 4)
-				if input == nil {
-					slog.Warn("still waiting for stdin")
-				}
+			<-time.After(time.Second * 4)
+			if input == nil {
+				slog.Warn("still waiting for stdin")
 			}
 		}()
 		input, err = io.ReadAll(os.Stdin)
@@ -318,7 +322,10 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 		}
 		return mllm.ChatMessages{x}, nil
 	}
+	return getMessages(ctx, client, x)
+}
 
+func getMessages(ctx context.Context, client *orchard.Config, newusermsg mllm.ChatMessage) (convo mllm.ChatMessages, err error) {
 	// -db flag was used, load previous convo
 	// get previous
 	var a mllm.ChatMessages
@@ -330,30 +337,30 @@ func readMessageStdin(ctx context.Context, client *orchard.Config) (mllm.ChatMes
 		slog.Info("thread from db", "len", len(a), "roles_5", a.TopN(5).Roles())
 	}
 	// store user message
-	if err := orchard.BeforeStore(x); err != nil {
+	if err := orchard.BeforeStore(newusermsg); err != nil {
 		return nil, err
 	}
-	if err := client.DB.Create(ctx, &x); err != nil {
+	if err := client.DB.Create(ctx, &newusermsg); err != nil {
 		return nil, err
 	}
-	if err := visions.AttachImages(&x.Message); err != nil {
+	if err := visions.AttachImages(&newusermsg.Message); err != nil {
 		slog.Warn("could not attach image", "err", err)
 	}
 	// after image attach, use --prompt-prefix and --prompt-prefix flags
 	if ParsedFlags.promptPre != "" {
-		if x.Content != "" {
-			x.Content = ParsedFlags.promptPre + " " + x.Content
+		if newusermsg.Content != "" {
+			newusermsg.Content = ParsedFlags.promptPre + " " + newusermsg.Content
 		} else {
-			x.Content = ParsedFlags.promptPre + x.Content
+			newusermsg.Content = ParsedFlags.promptPre + newusermsg.Content
 		}
 	}
 	if ParsedFlags.promptPost != "" {
-		if x.Content != "" {
-			x.Content += " "
+		if newusermsg.Content != "" {
+			newusermsg.Content += " "
 		}
-		x.Content = x.Content + ParsedFlags.promptPost
+		newusermsg.Content = newusermsg.Content + ParsedFlags.promptPost
 	}
-	return append(a, x), nil
+	return append(a, newusermsg), nil
 }
 
 func closeDB2(db *gorm.DB) {
