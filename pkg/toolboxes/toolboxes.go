@@ -389,7 +389,7 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 
 	description, params, requiredParamNames,
 		features, err := parsePythonMetadata(scriptFilepath, string(contentBytes))
-	if errors.Is(err, ErrFeatureEnv) || errors.Is(err, ErrFeaturePath) {
+	if errors.Is(err, ErrFeatureEnv) || errors.Is(err, ErrFeaturePath) || errors.Is(err, ErrToolWritable) {
 		slog.Debug("skipping tool", "err", err, "tool", toolName, "file", scriptFilepath)
 		return mllm.Tool{}, nil
 	}

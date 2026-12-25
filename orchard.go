@@ -15,6 +15,7 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
+	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/pkg/systemprompts"
 	"gorm.io/gorm"
 )
@@ -44,6 +45,9 @@ func New() Config {
 		}
 	}
 	defaultTools := AllTools
+	if orchardenv.IsReadOnly() {
+		defaultTools = nil // remove bash if read-only
+	}
 	if defaults.Toolbox != nil {
 		defaultTools = defaults.Toolbox
 	}
@@ -186,7 +190,6 @@ func (cfg *Config) Normalized() error {
 	if err := cfg.E.ValidateConfig(cfg.Think); err != nil {
 		return Errorf("%w", err)
 	}
-	_ = defaults.LimitHistory
 	if testing.Testing() {
 		return nil // skip log warnings for testing
 	}

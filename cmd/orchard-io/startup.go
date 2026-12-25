@@ -101,6 +101,9 @@ func main() {
 	if !withBash && !slices.Contains(ParsedFlags.allowedToolNames, "bash") && !slices.Contains(ParsedFlags.allowedToolNames, "run_bash") {
 		orchard.AllTools = nil // rely solely on ORCHARD_TOOLS or none
 	}
+	if orchardenv.IsReadOnly() {
+		orchard.AllTools = nil // bash is not read-only
+	}
 
 	ocfg, err := setup1(withBash)
 	if err != nil {
