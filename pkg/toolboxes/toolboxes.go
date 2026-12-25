@@ -432,15 +432,15 @@ func singleEntry(subEntry fs.DirEntry, subDirPath string, tmm toolmaker) (mllm.T
 	// make the exec func for this tool
 	execFn := tmm.makeExecFn(toolName, params, doInputEnv, scriptFilepath, features)
 
-	// make the spec for this tool
+	// make the spec for this tool (spec is sent to llm)
 	var specjs json.RawMessage
 	{
 		smalp := OrchParamsWrapper{
 			Type:       "object",
 			Required:   requiredParamNames,
-			Properties: params.ToMap(), //			Without(features.NamesForWithout()...),
+			Properties: params.ToMap(),
 		}
-		spec := ToolFunction{Name: toolName, Description: description, Parameters: smalp}
+		spec := ToolFunction{Name: toolName, Description: description, Parameters: smalp} // no features in spec
 		specjs, _ = json.Marshal(spec)
 	}
 
