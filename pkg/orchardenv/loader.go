@@ -11,6 +11,28 @@ import (
 	"github.com/aerth/mostly/stackerr"
 )
 
+var perm = "write"
+
+func IsReadOnly() bool {
+	// ORCHARD_PERM env is the default; if not set, default to "write"
+	defaultPerm := "write"
+	if v := os.Getenv("ORCHARD_PERM"); v != "" {
+		switch v {
+		case "read", "write":
+			perm = v
+			defaultPerm = v
+		}
+	}
+	if v := perm; v == "" {
+		perm = defaultPerm
+	}
+	return perm == "read"
+}
+
+func SetReadOnly() {
+	perm = "read"
+}
+
 // OrchardDir returns the path to the orchard directory
 func OrchardDir(paths ...string) string {
 	if d := os.Getenv("ORCHARD_HOME"); d != "" {

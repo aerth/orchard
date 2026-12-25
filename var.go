@@ -12,6 +12,7 @@ import (
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/mostly/stackerr"
 	"github.com/aerth/orchard/pkg/builtintools"
+	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/pkg/orchardyml"
 	"github.com/aerth/orchard/pkg/socommon"
 )
@@ -251,6 +252,18 @@ func Flags(sloglvl *slog.LevelVar) {
 
 	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
 		"forget tool outputs after this many messages, 0 to disable")
+
+	flag.Func("perm", "session permission mode: read (read-only) or write (writable). Defaults to ORCHARD_PERM env or 'write'", func(s string) error {
+		switch s {
+		case "write":
+			return nil
+		case "read":
+			orchardenv.SetReadOnly()
+			return nil
+		default:
+			return Errorf("invalid --perm value %q, must be 'read' or 'write'", s)
+		}
+	})
 }
 
 var ToolEphemeral = 0 // forget tool outputs after this many messagesa (<1 disables this)
