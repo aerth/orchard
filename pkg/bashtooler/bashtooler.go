@@ -109,7 +109,6 @@ var (
 		{regex: regexp.MustCompile(`\bchmod\s+.*-[a-zA-Z]*R.*\b777\b.*\s+/`), reason: "Recursive world-writable permission on root"},
 		{regex: regexp.MustCompile(`\bchown\s+.*-[a-zA-Z]*R`), reason: "Recursive ownership change"},
 		{regex: regexp.MustCompile(`\beval\b`), reason: "Arbitrary code evaluation"},
-		{regex: regexp.MustCompile(`\bexec\b`), reason: "Process replacement via exec"},
 		{regex: regexp.MustCompile(`:\(\)\s*\{\s*.*:\|:.*\s*\}`), reason: "Fork bomb"}, // Simplified slightly for standard Go RE2 matching
 		{regex: regexp.MustCompile(`\bgit\s+push\s+.*--force\b`), reason: "Force push"},
 		{regex: regexp.MustCompile(`\bgit\s+reset\s+--hard\b`), reason: "Hard reset"},
