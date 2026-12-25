@@ -94,9 +94,15 @@ func main() {
 		writerConfig.ThinkWriter, _ = getWriter("t")
 	}
 	Flags()
+	withBash := os.Getenv("ORCHARD_WITH_BASH") == "1"
+	flag.BoolVar(&withBash, "with-bash", withBash, "include the 'run_bash' tool allowing agent shell access")
 	flag.Parse()
 
-	ocfg, err := setup1()
+	if !withBash && !slices.Contains(ParsedFlags.allowedToolNames, "bash") && !slices.Contains(ParsedFlags.allowedToolNames, "run_bash") {
+		orchard.AllTools = nil // rely solely on ORCHARD_TOOLS or none
+	}
+
+	ocfg, err := setup1(withBash)
 	if err != nil {
 		PrintOutputLine("Error while initializing orchard:", err.Error())
 		os.Exit(1)
@@ -117,7 +123,7 @@ func PrintOutputLine(v ...any) {
 	_, _ = fmt.Fprintln(os.Stdout, v...)
 }
 
-func setup1() (ocfg orchard.Config, err error) {
+func setup1(withBash bool) (ocfg orchard.Config, err error) {
 	//
 	// POST FLAG
 	//
@@ -194,7 +200,11 @@ func setup1() (ocfg orchard.Config, err error) {
 	ocfg.E.Handlers = append(ocfg.E.Handlers, ocfg.E.StreamWriter.New())
 
 	ocfg.PreTextHookEditP1 = compression.V1
-	ocfg.Toolbox = orchard.AllTools
+	if withBash {
+		ocfg.Toolbox = orchard.AllTools
+	} else {
+		orchard.AllTools = nil
+	}
 	if ParsedFlags.customSystemPrompt != "" {
 		if ocfg.PromptType == 0 {
 			ocfg.PromptType = 2
@@ -222,15 +232,14 @@ func setup1() (ocfg orchard.Config, err error) {
 			slog.Error("toolbox load", "err", fmt.Sprintf("%+v", err)) // TODO: slog stackerr auto slog trace is broken?
 			os.Exit(1)
 		}
-		ocfg.Toolbox = box.AllTools()
-		ocfg.Toolbox = append(ocfg.Toolbox, orchard.AllTools...) // always bash tool here
+		ocfg.Toolbox = append(ocfg.Toolbox, box.AllTools()...)
 	}
 	if !noTools && len(ParsedFlags.allowedToolNames) != 0 {
 		ocfg.Toolbox = slices.DeleteFunc(ocfg.Toolbox, func(v mllm.Tool) bool {
 			return !slices.Contains(ParsedFlags.allowedToolNames, v.GetName())
 		})
 	}
-	if noTools {
+	if noTools { // still parse but dont use the tools
 		ocfg.Toolbox = nil
 		orchard.AllTools = nil
 		ocfg.E.Tools = nil
