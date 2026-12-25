@@ -2,6 +2,7 @@ package orchardenv
 
 import (
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,7 @@ func OrchardDir(paths ...string) string {
 // If no path separator and no file extension, use ~/.config/orchard/env.{word}
 // If no path separator, and extension/dot,  use ~/.config/orchard/{word}
 func LoadEnv(envFile string) error {
+	slog.Debug("getEnvFilePath", "envFile", envFile)
 	envFilePath, err := getEnvFilePath(envFile)
 	if err != nil {
 		return stackerr.Errorf("%w", err)
