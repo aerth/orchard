@@ -43,13 +43,17 @@ func New() Config {
 			defaults.Think = s
 		}
 	}
+	defaultTools := AllTools
+	if defaults.Toolbox != nil {
+		defaultTools = defaults.Toolbox
+	}
 	x := Config{
 		E:            e,
 		Think:        defaults.Think,
 		LimitHistory: defaults.LimitHistory,
 		LimitRounds:  defaults.LimitRounds,
 		PromptType:   defaults.PromptType,
-		Toolbox:      AllTools,
+		Toolbox:      defaultTools,
 		Hooks:        defaults.Hooks,
 		UserConfig:   defaults.UserConfig,
 		StateConfig:  defaults.StateConfig,
