@@ -316,18 +316,17 @@ func isPrivateDir(name string) bool {
 // NewToolboxFS scans the filesystem under the base path and dynamically constructs Toolboxes.
 // It ignores non-tool files, empty directories, and python files directly in the base directory.
 func NewToolboxFS(basepath string) (*ToolboxManager, error) {
-	if debugToolGen {
-		mllm.Slog().Info("NewToolboxFS Reading filesystem", "basepath", basepath)
-	}
-	// auto-descend into 'toolboxes' dir if found
-	if _, err := os.Stat(filepath.Join(basepath, "toolboxes")); err == nil {
-		basepath = filepath.Join(basepath, "toolboxes")
-	}
+	slog.Debug("NewToolboxFS Reading filesystem", "basepath", basepath)
 	// expand tilde
 	if strings.HasPrefix(basepath, "~/") {
 		basepath = strings.Replace(basepath, "~/", os.ExpandEnv("$HOME")+"/", 1)
 	}
+	basepath = os.ExpandEnv(basepath)
 	basepath = filepath.Clean(basepath)
+	// auto-descend into 'toolboxes' dir if found
+	if _, err := os.Stat(filepath.Join(basepath, "toolboxes")); err == nil {
+		basepath = filepath.Join(basepath, "toolboxes")
+	}
 	entries, err := os.ReadDir(basepath) // TODO: fs
 	if err != nil {
 		return nil, stackerr.Errorf("toolbox read dir: %w", err)
