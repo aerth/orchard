@@ -29,10 +29,10 @@ Big changes must be broken into **smaller patches** that are easier to apply **i
 Avoid editing more than a few lines at a time.
 Re-read the file often, in case the file has changed since previous rounds.
 {{end -}}
-{{if eq (len .ToolNames) 0}}
+{{if and (eq (len .ToolNames) 0) (not .Persona) (not .Prefix)}}
 You have no tools available.
 If tools were expected to be available, inform the user of the starter pack: https://github.com/aerth/orchard-tools
-{{end}}
+{{end -}}
 {{if ne (len .ToolNames) 0}}
 {{- with .CurrentTime -}}
 {{.}}
