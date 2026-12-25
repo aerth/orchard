@@ -62,6 +62,7 @@ var (
 	ErrFeaturePath     = errors.New("executable not found in path")
 	ErrFeatureEnv      = errors.New("environment variable not present")
 	ErrToolUnsupported = errors.New("tool is unsupported")
+	ErrToolWritable    = errors.New("tool is writable but orchard session is read-only")
 )
 
 var allowUnsupported = os.Getenv("ORCHARD_ALLOW_UNSUPPORTED_FEATURES") == "1"
@@ -74,6 +75,17 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 	default:
 		if !allowUnsupported && !slices.Contains(SupportedFeatures(), feature.Name) {
 			return stackerr.Errorf("unknown tool feature in %q: %s %w", filepath.Base(filename), feature.Name, ErrToolUnsupported) // we cant silently ignore unknown features
+		}
+		return nil
+	case "perm":
+		if feature.Args == "" {
+			return stackerr.Errorf("missing args for perm tool feature in %q", filepath.Base(filename))
+		}
+		if feature.Args != "read" && feature.Args != "write" {
+			return stackerr.Errorf("perm tool feature in %q must be 'read' or 'write'", filepath.Base(filename))
+		}
+		if feature.Args == "write" && orchardenv.IsReadOnly() {
+			return stackerr.Errorf("%w", ErrToolWritable)
 		}
 		return nil
 	case "path": // the tool requires a command to be in the path
@@ -127,7 +139,7 @@ func checkFeatureRequirements(filename string, feature Feature) error {
 
 func dontSetPlainVar(s string) bool {
 	s = strings.ToLower(s)
-	return slices.Contains([]string{"path", "env", "job_id"}, s)
+	return slices.Contains([]string{"path", "env", "job_id", "perm"}, s)
 }
 
 // processFeature during tool run. argsmap is being modified
@@ -153,7 +165,7 @@ func processFeature(ctx context.Context, argsmap map[string]json.RawMessage, fea
 		argsmap["database"] = JSON(orchardenv.DatabasePath()) // TODO: use other path and move it after?
 	case "thread_id": // gives the conversation thread id (convo_introspection tool for example)
 		argsmap["thread_id"] = JSON(e.ThreadID)
-	case "job_id", "path", "env": // feature "requirement"
+	case "job_id", "path", "env", "perm": // feature "requirement"
 		// handled elsewhere ([loadFeature])
 	case "bgdir": // main bgdir
 		bgdir := bgjobs.BGDir()
