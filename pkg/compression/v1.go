@@ -133,13 +133,16 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 	var err error
 	skipTop := 3
 	latest3 := entireConvo.TopN(3)
-	for b := l - 1 - skipTop - chunksize; b >= 0; b -= chunksize {
-		slog.Info("compressing", "b", b, "e", b+chunksize, "l", l)
-		e := min(b+chunksize, l) // -1 to keep tip
+	// compress everything except the trailing skipTop messages (kept verbatim as latest3)
+	// iterate forward so no leading remainder or trailing gap is dropped.
+	compressUntil := l - skipTop
+	for b := 0; b < compressUntil; b += chunksize {
+		e := min(b+chunksize, compressUntil)
+		slog.Info("compressing", "b", b, "e", e, "l", l)
 		chunk := entireConvo[b:e]
 
 		intro := fmt.Sprintf("Conversation slice [%d:%d] of %d total", b, e, l)
-		if e == l {
+		if e == compressUntil {
 			intro += "\n\nThis is the final compression chunk slice. Be sure to clarify the next steps for the agent to complete the task."
 		}
 
@@ -170,7 +173,6 @@ func V2(ctx context.Context, entireConvo mllm.ChatMessages, atLen int, atTok int
 		slog.Info("compression came back empty, should delete thread instead")
 		return entireConvo, Errorf("could not compress")
 	}
-	slices.Reverse(newconvo)
 	newconvo = append(newconvo, latest3...)
 	return newconvo, nil
 }
