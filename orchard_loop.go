@@ -13,6 +13,7 @@ import (
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard/pkg/bgjobs"
+	"github.com/aerth/orchard/pkg/socommon"
 	"github.com/aerth/orchard/pkg/systemprompts"
 	"github.com/aerth/orchard/pkg/toolboxes"
 )
@@ -242,6 +243,15 @@ func (odefaults) ToolRunner(ctxIn context.Context, cfg Config, caller0 mllm.Chat
 
 	// prepare toolout message (call id, etc)
 	toolout := call.ReplyTool(out).ToThreadMessage(cfg.E.From, cfg.E.ThreadID)
+
+	// prevent binary blobs (ELF dumps, /dev/random, etc) from entering the convo.
+	// this covers all tool types (go, bash, scripts) since it detects on output bytes.
+	// images are attached by pkg/visions (see [AttachImages]) and pass through here.
+	if socommon.IsBlobOutput([]byte(toolout.Content)) {
+		slog.Info("tool output blob detected, replacing", "tool", call.Function.Name, "ct", socommon.DetectContentType([]byte(toolout.Content)))
+		toolout.Content = "(binary tool output suppressed: not text)"
+	}
+
 	if cfg.PostToolHook != nil {
 		// PostToolHook might cancel/deny/modify tool output
 		if err := cfg.PostToolHook(runnerCtx, call.Function.Name, args, toolout); err != nil {
