@@ -1,61 +1,83 @@
-# Orchard Environment Variables Manual
+# Orchard Environment Variable Manual
 
-This manual describes the environment variables used by the Orchard project and how to configure them.
+## Environment files
 
-## Configuration
+Orchard loads its configuration from a dotenv file at startup:
 
-### Default Behavior
-By default, Orchard looks for an environment configuration file at:
-`~/.config/orchard/env`
+- **Default:** `~/.config/orchard/env` (`$XDG_CONFIG_HOME/orchard/env`, falling back to `$HOME/.config/orchard/env`)
+- **`-e` flag:** `orchard-io -e testing` loads `~/.config/orchard/env.testing`
+- **`-e none`** or **`ORCHARD_ENV=none`**: skip env file loading entirely
+- **`ORCHARD_ENV`** env var: same effect as the `-e` flag (the flag overrides it)
+- Absolute paths or existing file paths can be given directly
+- Values with a dot (e.g. `foo.env`) resolve as `~/.config/orchard/foo.env`
+- `ORCHARD_HOME` overrides the config directory (i.e. the `~/.config/orchard` location itself)
 
-### Custom Configuration Files
-You can specify a custom environment file using the `-e` flag.
-- Example: `-e testing` will load the configuration from `~/.config/orchard/env.testing`
+## Core variables
 
-### Precedence
-Environment variables set in your current shell session will take precedence over those defined in the environment configuration file.
+| Variable | Effect |
+|---|---|
+| `ORCHARD_ENV` | Default value for the `-e` flag; selects the env file (e.g. `testing`) |
+| `ORCHARD_HOME` | Override the orchard config directory (default `~/.config/orchard`) |
+| `XDG_CONFIG_HOME` | Standard XDG dir; orchard config lives under `$XDG_CONFIG_HOME/orchard` |
+| `ORCHARD_CONFIG` | Path to a config file (`orchard.yml`); set to `none` to disable config loading |
+| `NO_CONFIG` | Any non-empty value disables config loading entirely |
+| `ORCHARD_TOOLS` | Directory of toolboxes; dynamic tools are loaded from here (also used by `orchard-lite` and `orchard-io`). Also the default toolbox dir when none given |
+| `ORCHARD_DB` | SQLite database path; used for conversation history only when the `-db` flag is passed. `~/` expansion is supported |
+| `ORCHARD_DEPTH` | Recursion counter; incremented in nested orchard invocations (subagents) |
+| `DISABLE_TOOL_NAMES` | Comma- or space-separated list of tool names to remove from the loaded tool set |
+| `SUBAGENT_*` | Env vars with a `SUBAGENT_` prefix are passed through to tool calls with the prefix stripped |
 
-## Environment Variables
+## Behavior
 
-### Core Orchard Configuration
-| Variable | Description | Default / Notes |
-| :--- | :--- | :--- |
-| `ORCHARD_DB` | Path to the Orchard database file. | If set, Orchard will use this file for persistence. |
-| `ORCHARD_HOME` | Home directory for Orchard data. | Used by `pkg/orchardenv` for identifying paths. |
-| `ORCHARD_CONFIG` | Path to the Orchard configuration file. | If set to `none`, configuration files are ignored. |
-| `ORCHARD_ENV` | Path to the environment configuration file. | Loaded by `cmd/orchard-io/startup.go`. |
-| `ORCHARD_DEPTH` | Depth parameter for Orchard operations. | Used in `pkg/orchardenv`. |
-| `NO_CONFIG` | Disables configuration file loading. | If set, Orchard ignores the provided config. |
+| Variable | Effect |
+|---|---|
+| `LLM_THINK` | Sets the default "think" mode/reasoning setting |
+| `ORCHARD_TRIM_THINK` | `1` trims thinking output |
+| `ORCHARD_WITH_BASH` | `1` enables the `-with-bash` flag default (grants agent shell access via the `run_bash` tool) |
+| `ORCHARD_WAIT` | `1` disables background jobs (waits synchronously) |
+| `NORMAL_IO` | Any value skips the fancy fd streams (3,4,5,6) for normal IO |
+| `NO_CHECK_EMPTY` | `1` disables the empty-input check |
+| `ORCHARD_NO_USAGE` | Any value disables usage stats in stream options |
+| `ORCHARD_PRINT` | `1` always prints output (export context) |
+| `ORCHARD_LOG_BASH_OUTPUTS` | `1` logs bash tool outputs |
+| `PRINT_BASH` | Any value echoes bash commands before running (`EchoBash`) |
+| `NO_SCRIPTS` | Any value disables script creation in the bash tooler |
+| `ORCHARD_ALLOW_UNSUPPORTED_FEATURES` | `1` allows toolbox features flagged unsupported |
+| `ORCHARD_NO_COLOR` | Any value disables colored think output |
+| `NO_COLOR` | Standard convention; disables colored think output |
+| `TERM` | Presence enables terminal writers/color handling |
 
-### Tooling & Execution
-| Variable | Description | Default / Notes |
-| :--- | :--- | :--- |
-| `ORCHARD_TOOLS` | Directory containing Orchard's toolbinaries. | Used in `pkg/toolboxes` and `pkg/bashtooler`. |
-| `DISABLE_TOOL_NAMES` | Comma-separated list of tool names to disable. | Used in `pkg/toolboxes/manager.go`. |
-| `PRINT_BASH` | Enables printing of bash commands. | Set to non-empty to enable. |
-| `NO_SCRIPTS` | Disables script execution. | Set to non-empty to disable. |
-| `ORCHARD_PRINT` | Enables extra printing info. | Set to `1` to enable. |
-| `NO_USAGE` | Disables usage information output. | Set to non-empty to disable. |
-| `NO_CHECK_EMPTY` | Disables empty check during execution. | Set to non-empty to disable. |
+## Debugging
 
-### Behavior & Debugging
-| Variable | Description | Default / Notes |
-| :--- | :--- | :--- |
-| `NORMAL_IO` | Switches between normal and verbose IO. | Set to non-empty to trigger normal IO mode. |
-| `ORCHARD_WAIT` | Background jobs wait for completion. | Set to `1` to enable waiting. |
-| `DEBUG_TOOL_GEN` | Enables debugging for tool generation. | Set to `1` to enable. |
-| `DEBUG_SYSTEM_PROMPT` | Enables debugging for system prompts. | Set to non-empty to enable. |
-| `DEBUG_COMPRESSOR` | Enables debugging for the compression module. | Set to `1` to enable. |
-| `ORCHARD_DEBUG_COMPRESSION` | Specific Orchard debug flag for compression. | Set to `1` to enable. |
-| `DEBUG_PROMPT` | Enables debugging for prompt generation. | Set to `1` to enable. |
-| `LLM_THINK` | Enables LLM "thinking" processing. | |
-| `NO_COLOR` | Disables ANSI color output in the terminal. | |
-| `TERM` | Used to detect terminal capabilities. | |
-| `ORCHARD_NO_COLOR` | Orchard-specific toggle for no-color output. | |
+| Variable | Effect |
+|---|---|
+| `DEBUG_TOOL_GEN` | `1` debugs toolbox/tool generation parsing |
+| `DEBUG_COMPRESSOR` | `1` enables compression debug output |
+| `ORCHARD_DEBUG_COMPRESSION` | `1` debugs the compression routine |
+| `DEBUG_SYSTEM_PROMPT` | Any value debugs the system prompt |
+| `ORCHARD_DEBUG_TOOLS` | `1` debugs tool loading/inclusion decisions |
 
-### Testing
-| Variable | Description | Default / Notes |
-| :--- | :--- | :--- |
-| `ORCHARD_TEST_COMPRESSION` | Enables compression testing. | |
+## Testing only
+
+| Variable | Effect |
+|---|---|
+| `ORCHARD_TEST_COMPRESSION` | Required (non-empty) to run compression tests |
+| `DEBUG_PROMPT` | `1` (in tests) debugs system prompt generation |
+
+## Passed-through standard variables
+
+Only these standard env vars are forwarded to toolbox/tool-call processes: XDG vars (`XDG_CONFIG_HOME`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_RUNTIME_DIR`, etc.), `PATH`, `HOME`, `USER`, `PWD`, `SHELL`, `EDITOR`, `VISUAL`, `LANG`, `TERM`, `DISPLAY`, `WAYLAND_DISPLAY`, `GPG_TTY`, `PYTHONPATH`, `VIRTUAL_ENV`, `NODE_ENV`, Go toolchain vars (`GOWORK`, `GOPATH`, `GOBIN`, `GOCACHE`, `GOTOOLCHAIN`, `GOFLAGS`, `GO111MODULE`, `GODEBUG`), plus `ORCHARD_DEPTH` and all `SUBAGENT_`-prefixed vars.
+
+## Example `~/.config/orchard/env`
+
+```sh
+# ~/.config/orchard/env
+ORCHARD_TOOLS=/home/user/otools
+ORCHARD_DB=~/.config/orchard/orchard.db
+LLM_THINK=high
+ORCHARD_TRIM_THINK=1
+```
+
+Run with an alternate profile: `orchard-io -e testing` (loads `~/.config/orchard/env.testing`).
 
 *This document was generated by running `make genhelp`*

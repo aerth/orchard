@@ -1,57 +1,83 @@
-# Compiling the `orchard-io` Program
+# Compiling `orchard-io` from Source
 
-This manual provides instructions for compiling the `orchard-io` program from source, including Makefile usage, SQLite requirements, Docker integration, and embedded files.
+`orchard-io` is an agentic command-line shell (stdin => stdout). It lives in `./cmd/orchard-io` of the `github.com/aerth/orchard` module (Go 1.27.0).
 
-## Using the Makefile
+## Quick Start
 
-The project uses a `Makefile` to manage the build process. You can use the following commands:
+1. Clone the repository.
+2. Build with `make` (see below); the binary is placed in `bin/orchard-io`.
+3. Install to somewhere in `$PATH` with `make install` (`PREFIX` defaults to `${HOME}`, installing into `${PREFIX}/bin`, along with `scripts/orchard`).
+4. Set environment variables on the command line or in `~/.config/orchard/env`:
 
-- **Build the project:**
-  Run the `build` target to compile the project. It builds all components in `./cmd/...` and `./cmd/liborchard`, and then produces the `bin/` directory.
-  ```bash
-  make build
-  ```
+```bash
+export LLM_HOST=http://localhost:9931
+export LLM_MODEL=some-model
+export LLM_API_KEY=some-key
+export ORCHARD_TOOLS=~/src/otools
+export ORCHARD_DB=~/.local/state/orchard/orchard.db
+```
 
-- **Install the binary:**
-  The `install` target installs the `orchard-io` binary into the `bin` directory of your specified `PREFIX` (defaults to home directory).
-  ```bash
-  make install
-  ```
+Run it: `orchard-io <<<"what can i build with this library?"`
 
-- **Clean the build directory:**
-  Remove the `bin` directory.
-  ```bash
-  make clean
-  ```
+## Makefile Targets
 
-## SQLite and CGO
+| Target | What it does |
+|---|---|
+| `make build` | Builds `./cmd/...` into `bin/` with `-ldflags` injecting `version` (git describe), `commit`, and `buildtime`; also builds `liborchard` as a c-shared `.so` and compiles test binaries |
+| `make all` | `clean build testc` |
+| `make clean` | Removes `bin/` |
+| `make install` | Installs `bin/orchard-io` (and `scripts/orchard`) to `${PREFIX}/bin` (`PREFIX` defaults to `${HOME}`) |
+| `make test` | Runs short, race-enabled tests across `.` and the `PKGS` list |
+| `make testc` | Compiles `testdata/main.c` against `bin/liborchard.so` with gcc |
+| `make lint` / `lintfix` | golangci-lint |
+| `make docker` | See Docker section |
+| `make dockertest` | Runs the built container |
+| `make runtest` | `bash ./scripts/test_runtests.bash` |
+| `make genhelp` | Regenerates docs (including `docs/COMPILING.md`) via orchard-io itself |
 
-The program supports optional usage of SQLite. When required, you must ensure `CGO_ENABLED` is set. This is typically necessary for features involving database interactions or when building `liborchard.so`.
+## SQLite (CGO_ENABLED)
 
-To enable CGO support during compilation, use:
+SQLite persistence is optional and controlled by Go build tags:
+
+- `cmd/orchard-io/main_cgo.go` (build tag `cgo`): opens the database with `gorm.io/driver/sqlite` and runs `AutoMigrate` for `mllm.ChatMessage`.
+- `cmd/orchard-io/main_nocgo.go` (build tag `!cgo`): logs `This build has no CGO/sqlite, persistence is disabled` and returns nil.
+
+Relevant dependencies: `gorm.io/gorm`, `gorm.io/driver/sqlite`, and `github.com/mattn/go-sqlite3` (indirect, the CGO sqlite driver).
+
+To build with sqlite/persistence support:
+
 ```bash
 CGO_ENABLED=1 make build
 ```
 
+At runtime, persistence requires the `-db` boolean switch in addition to `ORCHARD_DB` being set.
+
 ## Docker
 
-The project supports containerized builds and execution via Docker.
+- `make docker`: pulls/clones `https://github.com/aerth/orchard-tools` into `tmp/otools` (pulls if already a git repo), then runs `docker build --network=host -t orchard .`
+- `make dockertest`: quick test run; requires a `~/.config/orchard/env` file, mounts `/etc/ssl/certs/ca-certificates.crt` read-only, passes it via `--env-file`, and sets `ORCHARD_TOOLS`.
 
-- **Build and run in Docker:**
-  The `docker` target handles pulling the `orchard-tools` repository, building the Docker image, and running a test container.
-  ```bash
-  make docker
-  ```
-  *Note: This requires a `.config/orchard/env` file for the test run.*
+The Dockerfile is a two-stage build:
+
+- **Builder** (`debian:trixie-slim`): installs `build-essential`, `git`, `curl`, `ca-certificates`, and `libsqlite3-dev` (needed for the CGO sqlite build); installs Go (`ARG GO_VERSION=1.27.5`); downloads modules and builds with `make build` using BuildKit cache mounts for `/go/pkg/mod` and the Go build cache.
+- **Runtime** (`debian:trixie-slim`): installs runtime tools including `sqlite3` and `libsqlite3-dev`, copies the Go toolchain and the `orchard-io` binary into the image, copies `./tmp/otools` to `/home/username/src/otools`, runs as UID/GID 1000 (`username`), sets `ORCHARD_TOOLS` and `ORCHARD_DB=/home/username/.local/state/orchard/orchard.db` (a declared VOLUME), and uses `orchard-io` as the ENTRYPOINT.
 
 ## Embedded Files
 
-The following files are embedded into the application via `go:embed`, which is important for understanding the runtime behavior when compiling from source:
+Found via `go:embed` grep:
 
-- `role.bashguard.txt`
-- `role.compactor.txt`
-- `system.v1.md`
-- `*.md *.txt` (within `prompts/prompts.go`)
-- `test.convo.big.json` (within `pkg/compression/compressor_test.go`)
+In `prompts/prompts.go` (required at compile time — the `prompts` package must be present when building):
+
+- `role.bashguard.txt` → `bashguard string`
+- `role.compactor.txt` → `compactor string`
+- `system.v1.md` → `system string`
+- `*.md` and `*.txt` (whole directory) → `embed.FS`
+
+Also matched in `pkg/compression/compressor_test.go` (test-only): `test.convo.big.json`.
+
+## Notes
+
+- Without `ORCHARD_TOOLS`, the agent only has the default `run_bash` tool; toolboxes are dynamic tools you create as scripts (bash, python, lua) per [orchard-tools](https://github.com/aerth/orchard-tools).
+- Warnings from the README: it executes code provided by the LLM with no confirmations; use `--no-bash` to restrict to toolbox tools only.
 
 *This document was generated by running `make genhelp`*
