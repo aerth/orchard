@@ -139,6 +139,12 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 			caller.Usage.Model = chatResp.Model
 		}
 		caller.Timings = chatResp.Timings
+		if err != nil && ctx.Err() == nil &&
+			(strings.Contains(err.Error(), "Failed to parse tool call arguments as JSON") ||
+				strings.Contains(err.Error(), "json.exception.parse_error.101")) {
+			caller.ToolCalls = nil // malformed args broke stream, keep message without tool calls
+			err = nil
+		}
 	}
 	if caller.IsBlank() && ctx.Err() != nil {
 		return convo, *caller, Errorf("llm: no message created (%v)", context.Cause(ctx))
@@ -148,6 +154,7 @@ func (odefaults) Generator(ctx context.Context, cfg Config, convo mllm.ChatMessa
 	}
 	if ctx.Err() != nil { // add cancellation message
 		caller.Content += fmt.Sprintf("\n(this was cancelled by the user: %v", context.Cause(ctx))
+		caller.ToolCalls = nil // drop partial tool calls from cancelled stream
 	}
 	// aftergen add db row (assistant message)
 	if cfg.DB != nil {
