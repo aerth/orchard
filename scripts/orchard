@@ -1,8 +1,8 @@
 #!/bin/bash
 # available: fd 3=think, fd 4=tool, fd 5=usage, fd 6=slog
-o=bin/orchard-io
+o=~/src/orchard-aibin/orchard-io
 if [ ! -x "$o" ]; then
-	o=orchard-io
+	o=$(command -v orchard-io)
 fi
 if [ ! -x "$o" ]; then
 	echo "orchard-io not found"
@@ -10,6 +10,6 @@ if [ ! -x "$o" ]; then
 fi
 # colorized think (3)
 #$o --fd-streams 3,4,5,6 "${@}"
-$o 3>/dev/tty 4> >(jq -Cc >/dev/tty) 5> >(jq -Cc >/dev/tty)  7> >(jq -Cc >/dev/tty) 6> >(jq -Cc >/dev/tty) "${@}"
+$o 3>/dev/tty 4> >(jq -Cc >/dev/tty) 5> >(jq -Cc >/dev/tty) 7> >(jq -Cc >/dev/tty) 6> >(jq -Cc >/dev/tty) "${@}"
 #out=$(orchard-io 6> >(cat >/dev/tty) "${@}" | tee /dev/tty)
 #tee /tmp/latest.output.txt <<<"$out" 1>/dev/null
