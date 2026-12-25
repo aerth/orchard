@@ -45,14 +45,14 @@ func Flags() {
 	flag.IntVar(&CompactConvoAtTokens, "autocompress", CompactConvoAtTokens,
 		"compress conversation after it grows to n tokens (default 0 disable)")
 	flag.IntVar(&ChunkSize, "compression-chunk", ChunkSize,
-		"number of messages compressed per chunk (default 5)")
+		"number of messages compressed per chunk (default 20)")
 }
 
 const CompressorName = "compressor"
 
 // ChunkSize is the number of conversation messages compressed per chunk.
 // Can be changed at runtime; all uses within this package reference it.
-var ChunkSize = 5
+var ChunkSize = 20
 
 func topTokens(convo mllm.ChatMessages) int {
 	l := len(convo)
@@ -209,17 +209,23 @@ func (k *K) keep(d string) {
 	k.keepers[d] = true
 }
 
-func (k *K) Keepers() mllm.ChatMessages {
-	slice := k.Slice()
-	if len(slice) == 0 {
+func alwaysKeep(v mllm.ChatMessage) bool {
+	return v.Role == "user" || v.Role == "system"
+}
+
+func (k *K) KeepersOnly(convo mllm.ChatMessages) mllm.ChatMessages {
+	keepIDs := k.Slice()
+	if len(keepIDs) == 0 {
 		return nil
 	}
-	k.keepersmu.Lock()
-	defer k.keepersmu.Unlock()
-	convo := slices.DeleteFunc(slices.Clone(k.convo), func(v mllm.ChatMessage) bool {
-		return !slices.ContainsFunc(slice, func(id string) bool {
-			return v.MessageID.String() == id || v.Role == "user" || v.Role == "system"
-		})
+	if slices.Contains(keepIDs, "ALL") || slices.Contains(keepIDs, "all") {
+		return convo
+	}
+	convo = slices.DeleteFunc(slices.Clone(convo), func(v mllm.ChatMessage) bool {
+		if alwaysKeep(v) {
+			return false
+		}
+		return !slices.Contains(keepIDs, v.MessageID.String())
 	})
 	return convo
 }
@@ -274,6 +280,7 @@ func makeCompressionTemplate(tpl *template.Template, data templateData) string {
 //
 // returns 1 to 5 messages
 func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro string, chunk mllm.ChatMessages, handlers ...mllm.StreamHandler) (mllm.ChatMessages, error) {
+	slog := slog.With("chunk_index", chunkIndex, "omodule", "compression")
 	if len(chunk) == 0 {
 		slog.Warn("compactChunk given empty chunk", "i", chunkIndex, "l", totalConvoBigLen, "intro", intro)
 		return nil, nil
@@ -292,25 +299,32 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 		}
 		cfg.E = llm2
 	}
-	//cfg.E = llm2
+
+	// clean up configg for compression
+	cfg.DB = nil
+	cfg.AfterCompress = nil
+	cfg.PreTextHookEditP1 = nil
+	cfg.PreTextHookEditP2 = nil
+	keeper := &K{keepers: map[string]bool{}, convo: slices.Clone(chunk)}
+	tools := mllm.Tools{KeepMessageTool(keeper)}
+	cfg.Toolbox = tools
+	threadID := chunk.Top().Thread
+	cfg.E.ThreadID = threadID
+	cfg.E.Handlers = append(cfg.E.Handlers, handlers...)
+
 	for i := range chunk { // should work anyways
 		if chunk[i].MessageID == uuid.Nil() {
 			chunk[i].MessageID = uuid.New()
 			slog.Warn("had to create a MessageID for", "role", chunk[i].Role, "at", i)
 		}
 	}
-	threadID := chunk.Top().Thread
 	slog.Info("compacting chunk", "size", len(chunk), "intro", intro)
-	keeper := &K{keepers: map[string]bool{}, convo: slices.Clone(chunk)}
 	for i := range chunk {
 		if chunk[i].Role == "system" || chunk[i].Role == "user" {
 			keeper.keep(chunk[i].MessageID.String())
 		}
 	}
-	tools := mllm.Tools{KeepMessageTool(keeper)}
 	//cfg.E.Tools = tools.ToMarshalers()
-	cfg.Toolbox = tools
-	cfg.E.Handlers = append(cfg.E.Handlers, handlers...)
 	//cfg.E.StreamWriter = mllm.W1{Writer: io.Discard}
 	compressionConvo := mllm.ChatMessages{
 		{Role: "system", Content: makeCompressionTemplate(compactionPrompt, templateData{e: cfg.E, Toolbox: tools})},
@@ -365,7 +379,7 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 	}
 	compressionConvo = slices.DeleteFunc(compressionConvo,
 		func(v mllm.ChatMessage) bool {
-			return v.From == CompressorName && v.Content == "" // remove empty compressor messages
+			return v.From == CompressorName && v.Content == "" // remove empty compressor messages (and residual tool calls)
 		})
 	for i := range compressionConvo {
 		compressionConvo[i].ToolCalls = nil // remove keep_message calls
@@ -377,7 +391,7 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 	var summary *mllm.ChatMessage
 	for i := len(compressionConvo) - 1; i >= 0; i-- {
 		m := compressionConvo[i]
-		if m.From == CompressorName && m.Content != "" && len(m.ToolCalls) == 0 {
+		if m.From == CompressorName && m.Content != "" {
 			summary = &compressionConvo[i]
 			break
 		}
@@ -391,9 +405,7 @@ func compactChunk(ctx context.Context, chunkIndex, totalConvoBigLen int, intro s
 	if isAll {
 		return chunk, nil
 	}
-	compressorMessage := *summary.ToThreadMessage(CompressorName, threadID)
-	compressorMessage.Content += " [compressed]"
-	return append(keeper.Keepers(), mllm.ChatMessages{compressorMessage}...), nil
+	return append(keeper.KeepersOnly(chunk), *summary), nil
 }
 
 // FormatConvo is for the compression routine, formats a small slice of messages into a single string
