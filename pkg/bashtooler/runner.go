@@ -83,7 +83,7 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 	// run it
 	t1 := time.Now()
 	err = cmd.Run()
-	slog.Info("bashrunner cmd finished", "d", time.Since(t1).Truncate(time.Millisecond).String(), "err", err)
+	slog.Debug("bashrunner cmd finished", "d", time.Since(t1).Truncate(time.Millisecond).String(), "err", err)
 	// non-zero is normal ('diff', for example)
 	if _, ok := errors.AsType[*exec.ExitError](err); err != nil && !ok {
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -116,7 +116,7 @@ func RunBashScript(ctx context.Context, stdinReal io.Reader, params RunParams) (
 		}
 	}
 	if ct != "" {
-		slog.Info("bash got ct", "ct", ct, "l", stdout.Len())
+		slog.Debug("bash got ct", "ct", ct, "l", stdout.Len())
 	}
 	isImage := strings.HasPrefix(ct, "image/")
 	if !params.NoCombinedStderr && !isImage {
