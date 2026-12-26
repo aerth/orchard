@@ -1,5 +1,10 @@
 SHELL := /bin/bash
 PREFIX ?= ${HOME}
+# doc generation runs read-only so the doc agent can read files but never
+# edit them (perm:write tools are skipped in read-only mode). fixup-docs
+# stays writable so it can use edit_replace. ORCHARD_PERM is read by
+# orchardenv at tool-parse time, not a shell export.
+genhelpenv := ORCHARD_PERM=read ORCHARD_TOOLS=../otools
 
 # PKGS for test suite, (occasionally needs to be updated) echo $(go list ./... | sed 's@github.com\/aerth\/orchard@\.@g' | grep -v liborchard)
 PKGS=./cmd/orchard-io ./cmd/orchard-lite ./pkg/bashtooler ./pkg/bgjobs ./pkg/builtintools ./pkg/compression ./pkg/orchardenv ./pkg/orchardyml ./pkg/orderedmap ./pkg/rege ./pkg/socommon ./pkg/systemprompts ./pkg/toolboxes ./pkg/visions ./pkg/yoke ./prompts
@@ -66,27 +71,27 @@ checkenv:
 	# test environment works at least before removing files
 	bin/orchard-io --think none --dumb --system "In this environment, you are not an AI agent but a welcome-message generator for a CI script." --tool none <<<"LFG!!!"
 docs/TOOLMAKER.md:	# toolmaker
-	ORCHARD_TOOLS=../otools bin/orchard-io <contrib/prompts/genhelp-toolmaker.md | tee docs/TOOLMAKER.md.tmp
+	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-toolmaker.md | tee docs/TOOLMAKER.md.tmp
 	$(genhelp-verify)
 	mv docs/TOOLMAKER.md.tmp $@
 	# features
 docs/TOOLMAKER_FEATURES.md:
-	ORCHARD_TOOLS=../otools bin/orchard-io <contrib/prompts/genhelp-features.md | tee docs/TOOLMAKER_FEATURES.md.tmp
+	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-features.md | tee docs/TOOLMAKER_FEATURES.md.tmp
 	$(genhelp-verify)
 	mv docs/TOOLMAKER_FEATURES.md.tmp $@
 docs/ORCHARD_YML.md:
 	# orchardyml
-	ORCHARD_TOOLS=../otools bin/orchard-io <contrib/prompts/genhelp-orchardyml.md | tee docs/ORCHARD_YML.md.tmp
+	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-orchardyml.md | tee docs/ORCHARD_YML.md.tmp
 	$(genhelp-verify)
 	mv docs/ORCHARD_YML.md.tmp $@
 docs/COMPILING.md:
 	# compiling
-	ORCHARD_TOOLS=../otools bin/orchard-io <contrib/prompts/genhelp-compiling.md | tee docs/COMPILING.md.tmp
+	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-compiling.md | tee docs/COMPILING.md.tmp
 	$(genhelp-verify)
 	mv docs/COMPILING.md.tmp $@
 docs/ENVIRON.md:
 	# environmental variables used by the library and command
-	ORCHARD_TOOLS=../otools bin/orchard-io <contrib/prompts/genhelp-environ.md | tee docs/ENVIRON.md.tmp
+	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-environ.md | tee docs/ENVIRON.md.tmp
 	$(genhelp-verify)
 	mv docs/ENVIRON.md.tmp $@
 .PHONY: docs/TOOLMAKER_FEATURES.md docs/ORCHARD_YML.md docs/COMPILING.md docs/ENVIRON.md
