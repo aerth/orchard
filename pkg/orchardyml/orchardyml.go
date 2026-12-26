@@ -15,9 +15,9 @@ import (
 )
 
 type Y struct {
-	ToolHooks map[string]string   // may contain $TOOL_NAME $TOOL_ARGS
-	Env       map[string]string   // env to set
-	Args      map[string][]string // basefile arg 0 command=>args maybe orchard-tui specific
+	ToolHooks map[string]string   `yaml:"toolhooks"` // may contain $TOOL_NAME $TOOL_ARGS
+	Env       map[string]string   `yaml:"env"`
+	Args      map[string][]string `yaml:"args"` // basefile arg 0 command=>args maybe orchard-tui specific
 }
 
 func (y Y) ToYAML() string {
