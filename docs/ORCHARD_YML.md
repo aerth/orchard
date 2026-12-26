@@ -1,70 +1,87 @@
-# orchardyml — User Manual
+# Orchard YAML Configuration Manual
 
-`orchardyml` is the Go package (`github.com/aerth/orchard/pkg/orchardyml`) that powers **orchard.yml** project configuration. It reads a YAML config file from your project directory and applies its settings when orchard-io starts.
+## Overview
 
-## The `orchard.yml` File
+The `orchardyml` package parses the project-level `orchard.yml` configuration file. It is loaded early—before command-line flag parsing—and can inject environment variables, extra command-line arguments, and tool hooks into the running Orchard application.
 
-The default config file is `orchard.yml` in the current working directory. Its schema has three top-level sections:
+## Configuration File
 
-| Field | Type | Purpose |
-|---|---|---|
-| `tool_hooks` | `map[string]string` | Per-tool hook commands; values may contain `$TOOL_NAME` and `$TOOL_ARGS` placeholders. The special keys `all` and `*` are treated as equivalent (`all` is normalized to `*`). |
-| `env` | `map[string]string` | Environment variables to set for the process. |
-| `args` | `map[string][]string` | Extra command-line arguments to append, keyed by command name. The key `all` (or the executable's base name, e.g. `orchard-io`) appends args unconditionally. |
+By default, Orchard looks for `orchard.yml` in the current project directory.
 
-Example:
+### Overriding the config file
+
+- `-c <path>` — use a custom config file path instead of `orchard.yml`
+- `-C <dir>` — change to `<dir>` before locating the config file (relative paths are resolved against this directory)
+- `ORCHARD_CONFIG=<path>` — environment variable to set the config file path
+- `ORCHARD_CONFIG=none` — skip config loading entirely
+- `NO_CONFIG` (any value) — skip config loading entirely
+
+## YAML Schema
 
 ```yaml
-tool_hooks:
-  "*" : echo "hook ran for $TOOL_NAME with $TOOL_ARGS"
+toolhooks:
+  <tool-name>: <hook command>
 env:
-  MY_VAR: hello
+  <VAR>: <value>
 args:
-  all: ["--extra-flag"]
+  <command>:
+    - <arg1>
+    - <arg2>
 ```
 
-You can also prefix extension keys with `x_` (allowed field prefixes), and unknown fields are rejected (strict parsing).
+### `toolhooks`
 
-## How It Loads (User-Facing Behavior)
+A map of tool names to hook command strings. Hook strings may contain the placeholders `$TOOL_NAME` and `$TOOL_ARGS`.
 
-When `orchard-io` starts, it calls `orchardyml.Load()`, which:
+The special key `all` is an alias for `*` (wildcard). If both `all` and `*` are present, loading fails with an error. Otherwise, `all` is automatically renamed to `*`.
 
-1. **Skip checks**: If `NO_CONFIG` env var is set (any value), or `ORCHARD_CONFIG=none`, config loading is skipped entirely.
-2. **Config file override**: If `ORCHARD_CONFIG` is set to a path, that file is used instead of `orchard.yml`.
-3. **CLI flags**: `-c <path>` sets an explicit config file path; `-C <dir>` sets a directory that a relative config path is resolved against.
-4. **Missing file**: A missing `./orchard.yml` is *not* an error — it's silently ignored. But a missing **explicitly requested** config file (via `ORCHARD_CONFIG` or `-c`) is an error, and orchard-io exits with "Loading yml failed".
-5. **Side effects**: On success, it copies hooks into orchard's hook map, appends `args` entries (for `all` or the running executable's name) to `os.Args`, and sets `env` variables in the process environment.
+### `env`
 
-## Environment Variables
+A map of environment variable names to values. These are set via `os.Setenv` when the config is loaded.
 
-| Variable | Effect |
-|---|---|
-| `ORCHARD_CONFIG=<path>` | Use `<path>` as the config file instead of `orchard.yml` (missing file is fatal). |
-| `ORCHARD_CONFIG=none` | Disable config loading. |
-| `NO_CONFIG=<any>` | Disable config loading. |
+### `args`
 
-## Command-Line Flags
+A map of command names to slices of extra arguments. These are appended to `os.Args` before flag parsing:
 
-| Flag | Effect |
-|---|---|
-| `-c <file>` | Explicit config file path (overrides `orchard.yml`). |
-| `-C <dir>` | Directory to resolve a relative config path against. |
+- `all` — arguments appended to every invocation (aliased to `*`)
+- `<executable basename>` — arguments appended only when running that specific binary (e.g. `orchard-tui`)
 
-## API (for Library Users)
+## API
 
-```go
-import "github.com/aerth/orchard/pkg/orchardyml"
-```
+### `Load(outHooks map[string]string) error`
 
-- **`Load(outHooks map[string]string) error`** — Main entry point. Call it *before* your first `flag.Func`/`flag.Parse`. Honors `NO_CONFIG` / `ORCHARD_CONFIG`, applies hooks (merged into `outHooks`), appends args to `os.Args`, and sets env vars.
-- **`LocateParse() (Y, error)`** — Locates the config file (accounting for `-C` and `-c`) and parses it. Returns `os.ErrNotExist` if the file is absent.
-- **`Parse(b []byte) (Y, error)`** — Parses raw YAML bytes. Strict: unknown fields error out, except keys prefixed with `x_`. Normalizes a `tool_hooks` `all` key to `*`; returns `ErrHasAll` if both `all` and `*` are present.
-- **`Flag(s string) error`** — No-op flag function kept so `-c` can be registered as a flag value hook (parsing happens earlier).
-- **`ToYAML() string`** — Serialize a `Y` back to YAML (panics on marshal error).
-- **`ErrHasAll`** — Sentinel error for the `all` + `*` conflict.
+Loads and parses `orchard.yml`. Must be called before `flag.Parse`.
 
-## Notes & Gotchas
+Effects:
+- Reads the config file (location controlled by `ORCHARD_CONFIG`, `-c`, `-C`)
+- Copies `toolhooks` into `outHooks` if non-nil
+- Appends `args["all"]` and `args[<exe basename>]` to `os.Args`
+- Sets all `env` variables in the process environment
 
-- YAML decoding errors are logged via `slog.Error` and returned; parsing continues with a zero-valued config for other fields.
-- `tool_hooks` values support `$TOOL_NAME` / `$TOOL_ARGS` substitution by the caller (orchard-io applies these when running tools).
-- Args keyed by the executable's base name let you ship per-binary config (e.g., an `args: orchard-io:` section).
+Returns `nil` if no config file exists (default path). Returns an error if the specified file cannot be read or parsed, or if both `all` and `*` toolhooks are defined.
+
+### `Parse(b []byte) (Y, error)`
+
+Parses raw YAML bytes into a `Y` struct. Unknown fields are rejected; fields prefixed with `x_` are allowed.
+
+### `Flag(s string) error`
+
+Sets the config filename. No-op in practice because parsing happens before `flag.Parse`.
+
+### `Y.ToYAML() string`
+
+Serializes a `Y` struct back to YAML.
+
+## `Y` Struct
+
+| Field | YAML Key | Type | Description |
+|-------|----------|------|-------------|
+| `ToolHooks` | `toolhooks` | `map[string]string` | Tool name → hook command (may contain `$TOOL_NAME` `$TOOL_ARGS`) |
+| `Env` | `env` | `map[string]string` | Environment variables to inject |
+| `Args` | `args` | `map[string][]string` | Command name → extra arguments |
+
+## Usage Notes
+
+- Config loading is intentionally early: it mutates `os.Args` and the environment before your application's own flag parsing runs.
+- If you want no config at all, set `NO_CONFIG=1` or `ORCHARD_CONFIG=none`.
+- Tool hooks use `*` as the wildcard key; `all` is accepted as a convenience alias.

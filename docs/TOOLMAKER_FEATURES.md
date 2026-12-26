@@ -1,142 +1,191 @@
-# Orchard Tool Features Manual
+# Toolbox Feature Manual
 
-*For tool makers — script writers who give the AI agent new abilities.*
+A guide for script writers (tool makers) who use features in their orchard toolbox tool scripts.
 
-Tools are just scripts with header comments. orchard parses them, checks the **Features** you declare, and exposes the tool to the agent. No Go, no rebuild.
+## Overview
 
-## Quick Start
+Features are optional metadata declared in a tool script's header comments. They let a tool declare requirements (e.g., "needs `rg` in PATH", "needs `API_KEY` env var"), request runtime context (e.g., the conversation database path, thread ID, background job directory), or control execution behavior (e.g., run in the background).
 
-A tool is a script (`.bash`, `.py`, `.lua`, `.js`) inside a **toolbox** directory (each subdirectory becomes a toolbox). Header comments define the description, parameters, and features:
+Features are declared with header comments like:
+
+```bash
+# Feature: env:FOO,BAR
+# Feature: path:rg,fd
+# Feature: perm:read
+```
+
+Two syntax forms are accepted:
+
+```bash
+# Feature: name:args        # colon form: Name="name", Args="args"
+# Feature: name args        # space form: Name="name", Args="args"
+```
+
+For Lua scripts, use `--` instead of `#` as the comment prefix.
+
+## Supported Features
+
+The full list of supported features is:
+
+```
+env, path, background, database, thread_id, bgdir, jobs_list, wait, job_id, perm
+```
+
+### Requirement Features
+
+These are checked when the tool is loaded. If a requirement is not met, the tool is silently skipped (not registered) or skipped with a warning for unknown features.
+
+#### `env:VAR1,VAR2`
+
+Declares that the named environment variables must be present at runtime. Values are looked up in:
+
+1. The process environment (`OS.Getenv`)
+2. A `.env` file next to the tool script
+3. A `.env` file in the parent toolbox directory
+
+If any required variable is missing, the tool is not loaded.
+
+Example — a tool requiring an API key:
 
 ```bash
 #!/bin/bash
-# Description: Search the web with DuckDuckGo.
-# Param: query - The search text [string] [required]
-# Feature: env:DDG_API_KEY
-# Feature: path:curl
-curl -s "https://duckduckgo.com/?q=${TOOLARG_QUERY}"
+# Description: Query the weather API.
+# Feature: env:WEATHER_API_KEY
+# Param: city - City name [string] [required]
+curl "https://api.weather.example.com/v1?q=${city}&key=${WEATHER_API_KEY}"
 ```
 
-- `# Description:` — what the LLM sees about the tool.
-- `# Param: name - description [type] [required|optional]` — typed parameters. Types: `string`, `integer`, `number`, `boolean`, `array`. In Lua scripts, use `--` instead of `#`.
-- `# Feature: name:args` — declares a feature the tool needs or receives.
+#### `path:cmd1,cmd2`
 
-A JSON spec (`name.bash.spec.json`) is also accepted, with a `features` field.
+Declates that the named commands must exist in the system `PATH` (checked via `exec.LookPath`). If any command is missing, the tool is not loaded.
 
-## How Features Work
-
-1. **Parse time:** orchard checks each feature (`checkFeatureRequirements`). If a requirement fails (missing env var, missing binary), the tool is **skipped** — the agent simply doesn't see it.
-2. **Run time:** when the agent calls the tool (`processFeature`), orchard injects feature data — as extra arguments or environment variables — before running your script.
-
-Feature names are case-insensitive. Parameters named `path`, `env`, `job_id`, or `perm` are reserved and never set as plain tool arguments.
-
-## The Features
-
-| Feature | Syntax | What your script gets |
-|---|---|---|
-| `env` | `Feature: env:FOO,BAR` | Requires env vars `FOO` and `BAR` to be set (else tool is skipped). Vars come from the process env, the tool's box `.env`, or the toolbox-root `.env`. |
-| `path` | `Feature: path:curl,jq` | Requires each listed command to be in `$PATH` (else tool is skipped). |
-| `perm` | `Feature: perm:write` | Marks the tool's permission level. A `write` tool is skipped when the orchard session is read-only. |
-| `database` | `Feature: database` | Injects a `database` argument: JSON string with the conversation DB path. |
-| `thread_id` | `Feature: thread_id` | Injects a `thread_id` argument: JSON string with the current conversation thread ID. |
-| `bgdir` | `Feature: bgdir` | Injects a `bgdir` argument: JSON string with the background-jobs directory. |
-| `jobs_list` | `Feature: jobs_list` | Injects a `jobs_list` argument: JSON array of running background jobs. |
-| `background` | `Feature: background` | Runs the tool as a background job (no arguments allowed). |
-| `wait` | `Feature: wait:false` | Disables waiting for completion. `wait:false` makes the tool fire-and-forget; bare `wait` (no args) is a deprecated alias for `background`. |
-| `job_id` | `Feature: job_id` | Marks job tracking — every tool actually receives `TOOLARG_JOB_ID` regardless. |
-
-Notes:
-
-- **`env`** is checked at parse time against process env plus `.env` files, but the values are re-checked at runtime too. Comma-separate multiple vars: `# Feature: env:OPENAI_API_KEY,GITHUB_TOKEN`.
-- **`path`** takes a comma-separated list; every binary must exist or the tool is dropped.
-- **`perm`** must be exactly `read` or `write`; anything else (or a missing value) is an error.
-
-## Secrets with .env Files
-
-Put secrets in a `.env` next to your tools — either beside the script's toolbox (`toolboxes/web/.env`) or at the toolbox root (`toolboxes/.env`):
-
-```bash
-# toolboxes/web/.env
-DDG_API_KEY=sk-...
-```
-
-Then require them in your script:
+Example — a tool requiring `rg` and `fd`:
 
 ```bash
 #!/bin/bash
-# Description: Summarize a URL.
-# Param: url - The URL to summarize [string] [required]
-# Feature: env:DDG_API_KEY
-curl -s -H "Authorization: Bearer $DDG_API_KEY" "$TOOLARG_URL"
+# Description: Search files using ripgrep and fd.
+# Feature: path:rg,fd
+# Param: pattern - Search pattern [string] [required]
+rg "${pattern}"
 ```
 
-## Reading Tool Arguments
+#### `perm:read` or `perm:write`
 
-Parameters arrive **both** ways:
+Declares the tool's permission level. `read` is always allowed. `write` is rejected if the orchard session is in read-only mode (`orchardenv.IsReadOnly()`), causing the tool to be skipped.
 
-1. **Environment variables** prefixed with `TOOLARG_` (uppercased parameter name): `query` → `$TOOLARG_QUERY`.
-2. **Positional arguments**, in the order declared — optional-but-unset params still occupy a position (as empty strings).
-
-Prefer `TOOLARG_*` env vars; they're unambiguous. Note: a bare `path` feature name would collide with `PATH`, so orchard uses the `TOOLARG_` prefix for feature-injected values like `TOOLARG_JOB_ID`.
+Example — a write tool:
 
 ```bash
 #!/bin/bash
-# Description: Greet someone.
-# Param: name - Who to greet [string] [required]
-echo "Hello, ${TOOLARG_NAME}! (job ${TOOLARG_JOB_ID})"
+# Description: Append a note to a file.
+# Feature: perm:write
+# Param: text - Text to append [string] [required]
+echo "${text}" >> notes.txt
 ```
 
-## Feature Examples
+### Context-Injecting Features
 
-### Requiring a binary and env vars
+These inject a value into the tool's argument map at execution time. They are **not** visible as parameters in the LLM-facing tool spec. Your script receives them as environment variables prefixed with `TOOLARG_` (e.g., `TOOLARG_DATABASE`, `TOOLARG_THREAD_ID`).
+
+#### `database`
+
+Injects the path to the chat/conversation database as the `database` argument.
+
+Useful for introspection tools that need to read the conversation history.
+
+#### `thread_id`
+
+Injects the current conversation thread ID as the `thread_id` argument.
+
+#### `bgdir`
+
+Injects the main background jobs directory path as the `bgdir` argument.
+
+#### `jobs_list`
+
+Injects the list of current background jobs as the `jobs_list` argument.
+
+### Execution-Control Features
+
+#### `background`
+
+Marks the tool to run in the background (non-blocking). Requires no arguments.
+
+> NOTE: In the current build, the background job-runner is not fully implemented; tools with this feature will still wait for completion, but the feature is accepted and reserved for future use.
+
+#### `wait`
+
+Controls waiting behavior. If `Args` is `"false"`, the tool does not wait. Otherwise it waits.
+
+> TODO: Prefer `background` over `wait`; `wait` may be removed in a future version.
+
+### Auto-Injected Feature
+
+#### `job_id`
+
+A unique job ID is always injected for every tool invocation as the `job_id` argument, and also passed to the script as `TOOLARG_JOB_ID`.
+
+Your tool script **must not** declare a parameter named `job_id`, as it is reserved.
+
+## Unknown Features
+
+Features not in the supported list cause the tool to be skipped at load time, unless the environment variable `ORCHARD_ALLOW_UNSUPPORTED_FEATURES=1` is set, in which case a warning is logged but the tool is still loaded.
+
+## How Features Reach Your Script
+
+At execution time, the orchard tool runner:
+
+1. Parses the tool script header comments to extract `Feature:` declarations.
+2. Validates requirement features (`env`, `path`, `perm`) — skips the tool if unmet.
+3. Builds an argument map from the LLM's tool call plus injected feature values.
+4. Converts each argument into an environment variable prefixed with `TOOLARG_` (e.g., `TOOLARG_PHRASE`, `TOOLARG_PATH`, `TOOLARG_DATABASE`, `TOOLARG_JOB_ID`).
+5. Loads `.env` files from the tool's directory and parent toolbox directory into the script's environment.
+6. Executes your script (bash, python, lua, or executable) with those environment variables and positional arguments.
+
+So inside your bash script, you can read feature-injected values like:
+
+```bash
+echo "Database path: ${TOOLARG_DATABASE}"
+echo "Thread ID: ${TOOLARG_THREAD_ID}"
+echo "Job ID: ${TOOLARG_JOB_ID}"
+```
+
+## Complete Example
 
 ```bash
 #!/bin/bash
-# Description: Convert audio to text with whisper.
-# Param: file - Path to the audio file [string] [required]
-# Feature: path:whisper
-# Feature: env:WHISPER_MODEL
-whisper --model "$WHISPER_MODEL" "$TOOLARG_FILE"
+# Description: Search logs using ripgrep, requires an API key and the rg binary.
+# Feature: env:LOG_API_KEY
+# Feature: path:rg
+# Feature: perm:read
+# Param: pattern - Search pattern [string] [required]
+# Param: path - Log file or directory [string] [optional]
+rg --line-number "${pattern}" "${path:-.}"
 ```
 
-### Background job (long task, no waiting)
+At runtime, `TOOLARG_LOG_API_KEY`, `TOOLARG_PATTERN`, `TOOLARG_PATH`, and `TOOLARG_JOB_ID` are all available as environment variables.
+
+## Parameter Syntax Quick Reference
+
+While not a feature itself, parameters work alongside features. Declared with `Param:`:
 
 ```bash
-#!/bin/bash
-# Description: Start a long video transcode in the background.
-# Param: input - Input video path [string] [required]
-# Feature: background
-# Feature: jobs_list
-ffmpeg -i "$TOOLARG_INPUT" -t 60 out.mp4 &
-echo "Started. Current jobs: ${TOOLARG_JOBS_LIST}"
+# Param: name - Description [type] [required|optional]
+# Param: name - Description [hidden]
 ```
 
-### Introspecting the conversation
+- Types: `string`, `integer`/`int`, `boolean`/`bool`, `number`/`float`/`double`/`decimal`, `array`/`list`
+- `[required]` adds the parameter to the required list
+- `[optional]` makes it optional (default if neither specified)
+- `[hidden]` marks the parameter as synthetic (not exposed to the LLM, but still injected as `TOOLARG_*`)
+- If no bracketed type is given, defaults to `string`
 
-```python
-# Description: Report the current conversation thread and database path.
-# Feature: thread_id
-# Feature: database
-print(f"thread={TOOLARG_THREAD_ID} db={TOOLARG_DATABASE}")
-```
+## Environment Variables
 
-## Escape Hatches (environment variables)
-
-```bash
-# Allow tools to declare features orchard doesn't know yet
-# (otherwise unknown features cause the tool to be skipped)
-export ORCHARD_ALLOW_UNSUPPORTED_FEATURES=1
-
-# Turn unknown features into hard errors during tool runs
-export ORCHARD_DEBUG_TOOLS=1
-
-# See tool scanning/parsing happen
-export DEBUG_TOOL_GEN=1
-```
-
-## Rules of Thumb
-
-- Declare `env` and `path` features so tools only appear when they can actually run — agents never see a broken tool.
-- Don't name any of your `Param:` entries `path`, `env`, `job_id`, or `perm`; those names are reserved for feature machinery.
-- Use `background` + `jobs_list` together for fire-and-forget tools that report the job queue.
-- Keep secrets in a toolbox-level `.env`, never hardcoded in scripts.
+| Variable | Meaning |
+|---|---|
+| `ORCHARD_ALLOW_UNSUPPORTED_FEATURES=1` | Allow unknown features without skipping the tool |
+| `ORCHARD_DEBUG_TOOLS=1` | Enable debug logging for tool processing |
+| `DEBUG_TOOL_GEN=1` | Enable debug logging during tool script parsing |
+| `TOOLARG_*` | Prefix for all tool arguments injected into the script's environment |
+| `TOOLARG_JOB_ID` | Always set; the unique job ID for this invocation |
