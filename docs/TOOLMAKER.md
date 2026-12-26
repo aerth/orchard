@@ -1,80 +1,182 @@
-# Orchard Tool Script Manual
+# Orchard Toolmaker Manual
 
-This manual is for "tool makers" who want to create dynamic tools for Orchard using Bash, Python, or Lua scripts. Orchard automatically parses your scripts to define how the LLM perceives and interacts with them.
+Write a Bash, Python, or Lua script with a few header comments, drop it in a toolbox folder, and your AI agent can call it as a tool — no Go programming, no rebuild.
 
-## Overview
-Orchard scans directories defined in the `ORCHARD_TOOLS` environment variable. It looks for script files and parses their metadata to build a `ToolSpec`.
+## How It Works
 
-## Metadata Parsing
-Orchard supports two ways to define your tool's metadata:
+Orchard scans your tool directory (`ORCHARD_TOOLS`) for subdirectories called **toolboxes**. Each toolbox contains scripts. Every script with a supported extension (`.bash`, `.py`, `.lua`) becomes one tool. The tool name is the script filename minus its extension (e.g. `grep.bash` → tool `grep`).
 
-### 1. Comment-based (Inline)
-You can define the tool's description and parameters using comments at the top of your script.
+Tool metadata (description, parameters, features) is read from header comments at the top of the script, or from an optional `<script>.spec.json` sidecar file.
 
-**Bash/Python:** Use `#`
-**Lua:** Use `--`
+## File Layout
 
-**Format:**
-- `# Description: [A brief description of what the tool does, visible to the LLM]`
-- `# Param: [name] - [description] [[type]] [[optional|required]]`
-- `# Feature: [feature_name] [arguments]`
+```
+$ORCHARD_TOOLS/
+  web/
+    grep.bash          # → tool: grep  (toolbox: web)
+    fetch.py           # → tool: fetch
+    .env               # secrets for this toolbox
+  utils/
+    list_dir.lua       # → tool: list_dir
+```
 
-### 2. JSON Specification (Separate File)
-Alternatively, you can create a `.spec.json` file with the same name as your script (e.g., `my_tool.py` and `my_tool.spec.json`). Orchard will prefer the JSON file's contents.
+## Header Comments
 
-## Supported Types & Requirements
-- **Types:** `string`, `integer`, `boolean`
-- **Requirements:** If you don't specify `[optional]`, the parameter is treated as `[required]`.
+Metadata lines must appear before any non-comment, non-shebang code. Once the parser hits real code, it stops looking for metadata (unless a description was already found).
 
-## Features
-Features are additional metadata used for internal Orchard logic (e.g., "wait" behavior). 
-- **Wait Behavior:** If you define a `wait` feature, the LLM's interaction with `wait:true` will cause Orchard to wait for the tool to finish before continuing.
-
-## Environment Variables
-- **Secrets:** If a toolbox directory contains a `.env` file, those variables are loaded into the script's environment.
-- **Tool Selection:** Use `DISABLE_TOOL_NAMES` (comma-separated) to exclude specific tools from the LLM's view.
-
-## Examples
-
-### Bash Example
-This script provides a `grep` tool.
+### Bash / Python (`#`)
 
 ```bash
 #!/bin/bash
-# Description: Use grep (ripgrep) to find line-numbers and filenames for keywords.
+# Description: Search files with ripgrep.
 # Param: phrase - The text to search for [string] [required]
-# Param: path - Path to the file (if omitted, all subdirectories) [string] [optional]
-# Param: case_insensitive - Add -i flag if we aren't sure about spelling. [boolean] [optional]
+# Param: path - Directory to search (default: current) [string] [optional]
+# Feature: env:API_KEY
+```
 
+### Lua (`--`)
+
+```lua
+-- Description: List files in a directory.
+-- Param: dir - The directory path [string] [required]
+-- Feature: path:ls
+```
+
+### Metadata Directives
+
+| Directive | Meaning |
+|-----------|---------|
+| `# Description: ...` | Tool description shown to the LLM. Can span multiple consecutive lines. |
+| `# Param: name - desc [type] [optional\|required]` | Defines a typed parameter. |
+| `# Feature: name:args` | Declares a tool feature (see Features below). |
+
+### Param Syntax
+
+```
+# Param: <name> - <description> [<type>] [optional|required]
+```
+
+- **name** — the parameter name passed to the script.
+- **description** — human-readable description for the LLM.
+- **type** — one of: `string`, `integer`, `int`, `number`, `float`, `double`, `decimal`, `boolean`, `bool`, `array`, `list`. Defaults to `string`.
+- **optional** / **required** — whether the LLM must supply it. Defaults to optional if omitted.
+
+**Special tags:**
+- `hidden` — parameter is synthetic (injected by features, not shown to the LLM).
+
+If no brackets are provided, the type defaults to `string` and a warning is logged.
+
+### Examples
+
+**Bash — grep tool:**
+
+```bash
+#!/bin/bash
+# Description: Use ripgrep to find line-numbers and filenames for keywords.
+# Param: phrase - The text to search for [string] [required]
+# Param: path - Path to the file or directory (default: all subdirectories) [string] [optional]
 flags=(--line-number --word-regexp)
-if [[ "$3" == "true" ]]; then
-    flags+=("--ignore-case")
-fi
 rg "${flags[@]}" "${1}" "${2:-.}"
 ```
 
-### Python Example
+**Python — read_file tool:**
+
 ```python
-# Description: A simple python tool to calculate the area of a rectangle.
-# Param: width - The width of the rectangle [integer] [required]
-# Param: height - The height of the rectangle [integer] [required]
-
+# Description: Read the contents of a file.
+# Param: path - Path to the file to read [string] [required]
+# Feature: path:cat
 import sys
-
-def main():
-    width = int(sys.argv[1])
-    height = int(sys.argv[2])
-    print(f"Area: {width * height}")
-
-if __name__ == "__main__":
-    main()
+path = sys.argv[1]
+print(open(path).read())
 ```
 
-### Lua Example
-```lua
--- Description: A simple lua tool to greet a user.
--- Param: name - The name of the person to greet [string] [required]
+**Lua — list_dir tool:**
 
-local name = args[1]
-print("Hello, " .. name .. "!")
+```lua
+-- Description: List entries in a directory.
+-- Param: dir - Directory path [string] [required]
+-- Feature: path:ls
+local dir = arg[1]
+-- ...
+```
+
+## JSON Spec Sidecar
+
+Instead of header comments, you can place a `<scriptname>.spec.json` file next to your script:
+
+```json
+{
+  "name": "grep",
+  "description": "Search files with ripgrep.",
+  "parameters": {
+    "type": "object",
+    "required": ["phrase"],
+    "properties": {
+      "phrase": { "type": "string", "description": "The text to search for" },
+      "path": { "type": "string", "description": "Directory to search" }
+    }
+  },
+  "features": [
+    { "Name": "env", "Args": "API_KEY" }
+  ]
+}
+```
+
+## Features
+
+Features modify tool behavior or inject values. Supported feature names:
+
+| Feature | Args | Meaning |
+|---------|------|---------|
+| `env` | `VAR1,VAR2` | Requires these environment variables to be set (checked against `.env` files and process env). |
+| `path` | `cmd1,cmd2` | Requires these executables to be in `$PATH`. |
+| `perm` | `read` or `write` | Declares read/write permission. `write` is rejected in read-only sessions. |
+| `background` | (none) | Runs the tool as a background job (not yet fully implemented; waits synchronously in this build). |
+| `wait` | `true`/`false` | Whether to wait for completion. |
+| `database` | (none) | Injects the conversation database path as `database` arg. |
+| `thread_id` | (none) | Injects the conversation thread ID as `thread_id` arg. |
+| `bgdir` | (none) | Injects the background jobs directory as `bgdir` arg. |
+| `jobs_list` | (none) | Injects the list of background jobs as `jobs_list` arg. |
+| `job_id` | (none) | Reserved — always injected automatically; do not use as a param name. |
+
+Unknown features cause the tool to be skipped unless `ORCHARD_ALLOW_UNSUPPORTED_FEATURES=1`.
+
+## Environment & Secrets
+
+Each toolbox directory may contain a `.env` file. Variables from it are loaded when the tool executes, alongside relevant process environment variables. Tool arguments are passed to the script as environment variables prefixed with `TOOLARG_` (e.g. `TOOLARG_PHRASE=...`) and as positional command-line arguments in the order declared.
+
+The `ORCHARD_DEPTH` variable is also set (incremented from the parent session).
+
+## Execution
+
+Scripts are executed by extension:
+- `.bash` → `bashtooler.RunBash`
+- `.py` → `bashtooler.RunPy`
+- `.lua` → `bashtooler.RunLua`
+
+Positional arguments are passed in parameter declaration order. The script's stdout is captured and returned to the LLM as the tool result. If the output is an image (`image/` content type), it is returned as an image attachment.
+
+## Debugging
+
+- `DEBUG_TOOL_GEN=1` — logs tool parsing details.
+- `ORCHARD_DEBUG_TOOLS=1` — logs tool execution details.
+- Unknown bracket words or missing required env/path features cause tools to be skipped with a log warning.
+
+## Python & Lua Quick Examples
+
+**Python:**
+
+```python
+# Description: Echo a message back.
+# Param: msg - Message to echo [string] [required]
+import sys
+print(sys.argv[1])
+```
+
+**Lua:**
+
+```lua
+-- Description: Echo a message back.
+-- Param: msg - Message to echo [string] [required]
+print(arg[1])
 ```
