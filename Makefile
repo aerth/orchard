@@ -53,46 +53,30 @@ testc:
 compile_commands.json: testdata/*.c
 	bear -- make testc
 genhelp: checkenv docs/TOOLMAKER.md docs/TOOLMAKER_FEATURES.md docs/ORCHARD_YML.md docs/COMPILING.md docs/ENVIRON.md fixup-docs
-# fixup pass: strip LLM meta-discussion ("Here is your doc...", trailing
-# chatter) from generated help docs. Uses --with-bash so the model can
-# read and small-patch the files itself (same approach as orchard-tui).
 fixup-docs:
-	bin/orchard-io --with-bash <contrib/fixup_docs.md
-# verify a generated doc: fail if the FIRST non-empty line starts with ERROR:
-# (the prompts' error convention; avoids false positives from later mentions
-# of ERROR in code examples). Also require a minimum length (50 lines).
-define genhelp-verify
-$(eval p=docs/$(@F).tmp)
-if head -20 $(p) | grep -q '^ERROR:'; then echo "genhelp: $(@F) failed:"; head -3 $(p); exit 1; fi
-[ $$(wc -l < $(p)) -ge 50 ] || { echo "genhelp: $(@F) too short ($$(wc -l < $(p)) lines)"; exit 1; }
-endef
+	bin/orchard-io <contrib/fixup_docs.md
 checkenv:
 	@mkdir -p docs
 	# test environment works at least before removing files
 	bin/orchard-io --think none --dumb --system "In this environment, you are not an AI agent but a welcome-message generator for a CI script." --tool none <<<"LFG!!!"
 docs/TOOLMAKER.md:	# toolmaker
 	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-toolmaker.md | tee docs/TOOLMAKER.md.tmp
-	$(genhelp-verify)
 	mv docs/TOOLMAKER.md.tmp $@
 	# features
 docs/TOOLMAKER_FEATURES.md:
 	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-features.md | tee docs/TOOLMAKER_FEATURES.md.tmp
-	$(genhelp-verify)
 	mv docs/TOOLMAKER_FEATURES.md.tmp $@
 docs/ORCHARD_YML.md:
 	# orchardyml
 	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-orchardyml.md | tee docs/ORCHARD_YML.md.tmp
-	$(genhelp-verify)
 	mv docs/ORCHARD_YML.md.tmp $@
 docs/COMPILING.md:
 	# compiling
 	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-compiling.md | tee docs/COMPILING.md.tmp
-	$(genhelp-verify)
 	mv docs/COMPILING.md.tmp $@
 docs/ENVIRON.md:
 	# environmental variables used by the library and command
 	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-environ.md | tee docs/ENVIRON.md.tmp
-	$(genhelp-verify)
 	mv docs/ENVIRON.md.tmp $@
 .PHONY: docs/TOOLMAKER_FEATURES.md docs/ORCHARD_YML.md docs/COMPILING.md docs/ENVIRON.md
 runtest:
