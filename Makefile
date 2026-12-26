@@ -78,6 +78,6 @@ docs/ENVIRON.md:
 	# environmental variables used by the library and command
 	$(genhelpenv) bin/orchard-io <contrib/prompts/genhelp-environ.md | tee docs/ENVIRON.md.tmp
 	mv docs/ENVIRON.md.tmp $@
-.PHONY: docs/TOOLMAKER_FEATURES.md docs/ORCHARD_YML.md docs/COMPILING.md docs/ENVIRON.md
+.PHONY: docs/TOOLMAKER.md docs/TOOLMAKER_FEATURES.md docs/ORCHARD_YML.md docs/COMPILING.md docs/ENVIRON.md
 runtest:
 	bash ./scripts/test_runtests.bash
