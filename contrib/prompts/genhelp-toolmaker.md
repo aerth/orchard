@@ -9,3 +9,5 @@ The manual is specifically for script writers ("tool makers"), who write scripts
 Examples should be in fenced code blocks with the language bash, with a tiny section for python and lua.
 
 Begin by reading README.md tool section, and all non-test go files in ./pkg/toolboxes/
+
+You may read any files you like, use nice markdown. Do not edit the filesystem, only output the markdown of the new manual.

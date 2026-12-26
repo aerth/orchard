@@ -13,3 +13,5 @@ The '-e' flag is used to use different env file.
 -e testing => ~/.config/orchard/env.testing
 
 Output only the full manual text.
+
+You may read any files you like, use nice markdown. Do not edit the filesystem, only output the markdown of the new manual.
