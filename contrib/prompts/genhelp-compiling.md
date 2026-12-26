@@ -11,5 +11,5 @@ Grep for go:embed to find all embedded files, which are useful to know about whe
 
 Do not synthesize information.
 
-You may read any files you like, use nice markdown. Do not edit the filesystem, only output the markdown of the new manual.
+You may read any files you like, use nice markdown. Do not edit the filesystem, only output the markdown of the new manual. Note: existing docs/ files may be outdated and inaccurate — do not read them; base the manual solely on the source files.
 
