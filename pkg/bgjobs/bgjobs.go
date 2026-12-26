@@ -108,6 +108,67 @@ func (j *jobst[T]) RegisterJob(id uuid.UUID, v T) {
 
 var noBg = os.Getenv("ORCHARD_WAIT") == "1"
 
+// ErrCancelled is the context cause for cancelled jobs
+var ErrCancelled = errors.New("job cancelled")
+
+// CancelFile returns the marker file path for a job.
+//
+// A separate process (e.g. orchard-io --cancel-job <uuid>) creates this file
+// to cancel the job. [JobState.run] watches for it, which works across
+// process boundaries where the in-memory jobs map cannot.
+func CancelFile(jobID uuid.UUID) string {
+	return filepath.Join(bgdir, jobID.String(), "cancel.txt")
+}
+
+// CancelJob asks a job to cancel via the filesystem marker, so it works from
+// any orchard process, not just the one that started the job.
+//
+// Caller must call [JobState.Cancel] (from [PeekJob]) in the same process
+// where the job is running, since a cancel in another process only writes
+// the marker file.
+func CancelJob(jobID uuid.UUID) error {
+	jobdir := filepath.Join(bgdir, jobID.String())
+	if _, err := os.Stat(jobdir); err != nil {
+		return stackerr.Errorf("job dir not found: %w", err)
+	}
+	if err := os.WriteFile(CancelFile(jobID), fmt.Appendf(nil, "%d", time.Now().Unix()), 0o644); err != nil {
+		return stackerr.Errorf("%w", err)
+	}
+	slog.Info("cancelled background job", "id", jobID)
+	return nil
+}
+
+// CancelAllJobs cancels all in-process jobs (their cancel funcs) and all
+// filesystem jobs (cancel markers). Intended for a TUI ctrl+c handler.
+func CancelAllJobs() {
+	for _, id := range ListJobs() {
+		if j, ok := PeekJob(id); ok && j.Cancel != nil {
+			j.Cancel(ErrCancelled)
+		}
+	}
+	for _, id := range ListJobsFS() {
+		_ = CancelJob(id) // markers reach jobs in other processes
+	}
+}
+
+// watchCancel watches the cancel marker file and cancels the job when it appears
+func (j JobState) watchCancel() {
+	cancelFile := CancelFile(j.JobID)
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-j.Ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := os.Stat(cancelFile); err == nil {
+				j.Cancel(ErrCancelled)
+				return
+			}
+		}
+	}
+}
+
 // BgwrapV1 wraps execFn in a background goroutine
 //
 // signature matches toolboxes.ExecFunc
@@ -181,6 +242,7 @@ func (j JobState) run(execFn func(ctx context.Context, args json.RawMessage) (an
 	t1 := time.Now()
 	goingFile := j.StartedFile()
 	finishFile := j.FinishedFile()
+	go j.watchCancel()
 	if goingFile == "" {
 		slog.Error("no started file for job", "job", j.JobID)
 		return

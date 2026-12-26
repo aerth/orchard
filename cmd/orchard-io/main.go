@@ -33,6 +33,7 @@ var (
 
 var runmode = struct {
 	WaitForBG      string
+	CancelJob      uuid.UUID
 	PrintBGDir     bool
 	PrintModel     bool
 	Compression    bool
@@ -250,6 +251,12 @@ func main2(client orchard.Config, dbflag bool, sleepDur time.Duration, checkConf
 			return nil, bgjobs.ErrFinishedOK // break generation after printing system-prompt
 		}
 		// print-prompt needs to proceed to just before text generation
+	case runmode.CancelJob != uuid.Nil():
+		// cancel via filesystem marker, works cross-process
+		if err := bgjobs.CancelJob(runmode.CancelJob); err != nil {
+			return err
+		}
+		return nil
 	case runmode.WaitForBG != "":
 		return bgjobs.WaitForJobs(ctx, runmode.WaitForBG)
 	}

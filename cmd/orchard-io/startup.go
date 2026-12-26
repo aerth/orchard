@@ -91,7 +91,11 @@ func main() {
 	}
 
 	if os.Getenv("TERM") != "" {
-		writerConfig.ThinkWriter, _ = getWriter("t")
+		// only the top-level (depth 1) instance may write think output to /dev/tty,
+		// background/nested subagent processes must not touch the terminal
+		if orchardenv.Depth() <= 1 {
+			writerConfig.ThinkWriter, _ = getWriter("t")
+		}
 	}
 	Flags()
 	withBash := os.Getenv("ORCHARD_WITH_BASH") == "1"

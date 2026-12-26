@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/aerth/mostly/mllm"
 	"github.com/aerth/orchard"
@@ -56,6 +57,14 @@ func Flags() {
 	flag.StringVar(&ParsedFlags.promptPre, "prompt-pre", ParsedFlags.promptPre, "prefix for stdin prompt")
 	flag.StringVar(&ParsedFlags.promptPost, "prompt-post", ParsedFlags.promptPost, "suffix for stdin prompt")
 	flag.StringVar(&runmode.WaitForBG, "wait-for-job", "", "wait for background jobs to finish, use 'all' or a uuid")
+	flag.Func("cancel-job", "cancel a background job by uuid (writes cancel marker file)", bs2(func(b []byte) error {
+		id, err := uuid.Parse(string(b))
+		if err != nil {
+			return err
+		}
+		runmode.CancelJob = id
+		return nil
+	}))
 	flag.StringVar(&ParsedFlags.eflag, "e", ParsedFlags.eflag, "use a different environment file instead of ~/.config/orchard/env")
 	flag.StringVar(&writerConfig.ThinkPre, "think-pre", writerConfig.ThinkPre, "prefix for think output")
 	flag.StringVar(&writerConfig.ThinkPost, "think-post", writerConfig.ThinkPost, "postfix for think output")
