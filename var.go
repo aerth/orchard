@@ -265,9 +265,6 @@ func Flags(sloglvl *slog.LevelVar) {
 		return nil
 	})
 
-	flag.IntVar(&ToolEphemeral, "tool-ephemeral", ToolEphemeral,
-		"forget tool outputs after this many messages, 0 to disable")
-
 	flag.Func("perm", "session permission mode: read (read-only) or write (writable). Defaults to ORCHARD_PERM env or 'write'", func(s string) error {
 		switch s {
 		case "write":
@@ -280,5 +277,3 @@ func Flags(sloglvl *slog.LevelVar) {
 		}
 	})
 }
-
-var ToolEphemeral = 0 // forget tool outputs after this many messagesa (<1 disables this)
