@@ -18,6 +18,10 @@ import (
 
 var systemprompttemplate = prompts.GetTemplate("system.v1.md")
 
+// SystemPromptTemplate is a template loaded from disk, for example via the --system-template flag.
+// When non-nil, [DefaultSystemPrompt] uses it instead of the embedded system.v1.md prompt.
+var SystemPromptTemplate *template.Template
+
 // DefaultSystemPrompt implements [SystemPrompter] and is used if no [Config.SystemPromptFunc].
 //
 // Uses working directory and current time. ToolNames must be provided in StateConfig
@@ -48,7 +52,7 @@ func DefaultSystemPrompt(promptType int, st StateConfig, cfgPromptPackage Prompt
 	if wd != "/" {
 		wd = strings.TrimSuffix(wd, "/")
 	}
-	s, err := executeTemplate(systemprompttemplate, templateData{
+	s, err := executeTemplate(choseTemplate(), templateData{
 		PromptPackage:    cfgPromptPackage,
 		WorkingDirectory: wd,
 		CurrentTime:      now,
@@ -62,6 +66,14 @@ func DefaultSystemPrompt(promptType int, st StateConfig, cfgPromptPackage Prompt
 		println(s)
 	}
 	return strings.TrimSpace(s), nil
+}
+
+// choseTemplate returns [SystemPromptTemplate] if set (by --system-template), else the embedded system.v1.md prompt.
+func choseTemplate() *template.Template {
+	if SystemPromptTemplate != nil {
+		return SystemPromptTemplate
+	}
+	return systemprompttemplate
 }
 
 var debugSystemPrompt = os.Getenv("DEBUG_SYSTEM_PROMPT") != ""

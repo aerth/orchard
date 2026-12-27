@@ -50,3 +50,8 @@ func GetTemplate(name string) *template.Template {
 	}
 	return t
 }
+
+// ParseTemplateFile parses a text/template file from disk, for example a user-provided system prompt template.
+func ParseTemplateFile(path string) (*template.Template, error) {
+	return template.ParseFiles(path)
+}

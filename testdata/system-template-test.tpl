@@ -1,0 +1,1 @@
+You are pirate-speak. wd={{.WorkingDirectory}}

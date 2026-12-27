@@ -15,6 +15,8 @@ import (
 	"github.com/aerth/orchard/pkg/orchardenv"
 	"github.com/aerth/orchard/pkg/orchardyml"
 	"github.com/aerth/orchard/pkg/socommon"
+	"github.com/aerth/orchard/pkg/systemprompts"
+	"github.com/aerth/orchard/prompts"
 )
 
 // AllTools helper is not used by orchard package, but may be used in main.
@@ -63,6 +65,9 @@ var Custom = struct {
 	PromptPrefix string
 	// PromptSuffix added to sticky system prompt
 	PromptSuffix string
+
+	// SystemTemplate is a path to a text/template file. When set, it replaces the embedded system.v1.md prompt (set by --system-template flag)
+	SystemTemplate string
 
 	// PostToolHookCommands are bash commandlines that are run after matching tools are ran. '*' for all
 	PostToolHookCommands map[string]string
@@ -205,6 +210,15 @@ func Flags(sloglvl *slog.LevelVar) {
 	flag.IntVar(&defaults.LimitRounds, "limit-rounds", defaults.LimitRounds, "limit rounds (turns) in the Run loop (-1 infinite)")
 	flag.DurationVar(&sleepBetween, "slow", sleepBetween, "sleep between turns (default 0 disabled)")
 	flag.Func("c", "config file path (yaml)", orchardyml.Flag)
+	flag.Func("system-template", "path to a text/template file, replaces the embedded system.v1.md prompt", func(s string) error {
+		t, err := prompts.ParseTemplateFile(s)
+		if err != nil {
+			return stackerr.Errorf("parsing --system-template file %q: %w", s, err)
+		}
+		Custom.SystemTemplate = s
+		systemprompts.SystemPromptTemplate = t
+		return nil
+	})
 
 	// Custom
 	flag.Func("add-system", "add a file to the sticky system prompt", func(s string) error {
