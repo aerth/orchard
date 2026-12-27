@@ -34,19 +34,6 @@ You have no tools available.
 If tools were expected to be available, inform the user of the starter pack: https://github.com/aerth/orchard-tools
 {{end -}}
 {{if ne (len .ToolNames) 0}}
-{{- with .CurrentTime -}}
-{{.}}
-{{end -}}
-{{if .WorkingDirectory -}}
-Current Working Directory: {{.WorkingDirectory}}
-When references files in this directory, always use relative paths.
-{{- if .HasTool "run_bash" }}When running bash commands that reference files in this directory,, always use relative paths. Never use absolute paths unless they are outside of the current directory.{{end}}
-{{if eq .WorkingDirectory .HomeDir -}}
-You are in the user's homedir. Please be careful.
-{{end -}}
-{{end -}}
-{{end -}}
-{{if ne (len .ToolNames) 0}}
 This loop environment will continue until you provide a final response with no tool calls.
 For tasks, output progress.
 {{if .HasTool "notify_send"}}
