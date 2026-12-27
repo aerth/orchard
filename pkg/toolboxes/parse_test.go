@@ -1,9 +1,11 @@
 package toolboxes
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -67,6 +69,47 @@ func TestParseToolScript(t *testing.T) {
 		}
 		if description != "Batch action." {
 			t.Error("description not set")
+		}
+	})
+
+	t.Run("should-handle-slice-string", func(t *testing.T) {
+		script := `
+# Description: Copy files.
+# Param: paths - The paths to copy [slice/string] [required]
+`
+		_, params, requiredParamNames, _, err := parsePythonMetadata("test.bash", script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(requiredParamNames, "paths") {
+			t.Error("paths should be required")
+		}
+		if !params[0].Type.Is("array") {
+			t.Fatalf("expected array, got %v", params[0].Type)
+		}
+		if params[0].Properties.Items == nil {
+			t.Fatal("expected items schema")
+		}
+		m, _ := json.Marshal(params[0])
+		if !strings.Contains(string(m), `"items":{"type":"string"}`) {
+			t.Errorf("expected string items, got %s", m)
+		}
+	})
+	t.Run("should-handle-slice-int", func(t *testing.T) {
+		script := `
+# Description: Numbers.
+# Param: nums - Numbers [slice/int] [optional]
+`
+		_, params, _, _, err := parsePythonMetadata("test.bash", script)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !params[0].Type.Is("array") {
+			t.Fatalf("expected array, got %v", params[0].Type)
+		}
+		m, _ := json.Marshal(params[0])
+		if !strings.Contains(string(m), `"items":{"type":"number"}`) {
+			t.Errorf("expected number items, got %s", m)
 		}
 	})
 

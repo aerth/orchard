@@ -193,6 +193,23 @@ func parseBracketWord(filename string, bracketContents string, param *OrchParam)
 		if len(bracketContent) == 0 || bracketContent[0] == '[' {
 			continue
 		}
+		// slice types, e.g. [slice/string] [slice/int] [slice/bool]
+		if sliceOf, item, ok := strings.Cut(bracketContent, "/"); ok && (sliceOf == "slice" || sliceOf == "array") {
+			itemType := "string" // default
+			switch strings.ToLower(strings.TrimSpace(item)) {
+			case "int", "integer", "number", "float", "double", "decimal":
+				itemType = "number"
+			case "bool", "boolean":
+				itemType = "boolean"
+			case "string":
+				itemType = "string"
+			default:
+				slog.Warn("unknown slice item type in tool script", "type", item, "param_name", param.Name, "file", filepath.Base(filename))
+			}
+			param.Type = yoke.PropertyType{"array"}
+			param.Properties = &yoke.Property{Items: map[string]any{"type": itemType}}
+			continue
+		}
 		switch bracketContent {
 		case "hidden":
 			param.isSynthetic = true

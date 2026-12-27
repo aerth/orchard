@@ -244,6 +244,10 @@ func (s StaticExecFuncFS) ExecV1(ctx context.Context, args json.RawMessage) (any
 			execArgs = append(execArgs, "")
 			continue
 		}
+		if param.Type.Is("array") { // slice param: pass as JSON, e.g. ["bar","baz"]
+			execArgs = append(execArgs, string(argsmap[param.Name]))
+			continue
+		}
 		if s.doInputEnv && inputFileContents == "" && i == len(s.params)-1 && param.Type[0] == "string" {
 			s, ok := val.(string)
 			if !ok {
