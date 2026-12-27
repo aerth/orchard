@@ -55,6 +55,7 @@ func New() Config {
 		E:            e,
 		Think:        defaults.Think,
 		LimitHistory: defaults.LimitHistory,
+		LimitDB:      defaults.LimitDB,
 		LimitRounds:  defaults.LimitRounds,
 		PromptType:   defaults.PromptType,
 		Toolbox:      defaultTools,
@@ -91,6 +92,7 @@ type Config struct {
 	Think any // probably false or "low" or "none". If nil, is not sent, and will use model default.
 
 	LimitHistory int // loop option, infinite less than 0 (default 20)
+	LimitDB      int // gorm thread reader only, N latest messages loaded from db (0 = use LimitHistory)
 	LimitRounds  int // loop option, infinite less than 0 (default -1)
 
 	PromptPrefix string // post-promptfunc
@@ -166,13 +168,17 @@ func (cfg Config) GormThreadReader(ctx context.Context, threadID uuid.UUID) (con
 	if threadID == uuid.Nil() {
 		return nil, Errorf("no threadID")
 	}
-	if cfg.LimitHistory == 0 {
-		cfg.LimitHistory = defaults.LimitHistory
+	limit := cfg.LimitDB
+	if limit == 0 {
+		limit = cfg.LimitHistory // NOTE: use limit only for gorm
 	}
-	if cfg.LimitHistory == 0 {
-		cfg.LimitHistory = 100 // NOTE: use limit only for gorm
+	if limit == 0 {
+		limit = defaults.LimitHistory
 	}
-	got, err := unstable{}.GormThreadReader(ctx, cfg.DB, cfg.E.ThreadID, cfg.LimitHistory)
+	if limit == 0 {
+		limit = 100 // NOTE: use limit only for gorm
+	}
+	got, err := unstable{}.GormThreadReader(ctx, cfg.DB, cfg.E.ThreadID, limit)
 	if err != nil {
 		return got, stackerr.Errorf("%w", err)
 	}
