@@ -32,7 +32,7 @@ jobs:
           go vet
       - name: Clone Tools
         run: |
-          git clone --revision a1a41e7caa762dace23c3e2aba26ce67588c3272 https://github.com/aerth/orchard-tools tmp/otools
+          git clone --revision 41009717a67fa0cac3500808693825a071468256 https://github.com/aerth/orchard-tools tmp/otools
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4
       - name: Compile artifact
