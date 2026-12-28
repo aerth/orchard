@@ -150,9 +150,8 @@ func addParam(filename string, after string, requiredArgs *[]string) (OrchParam,
 	}
 
 	param := OrchParam{
-		Name:        paramName,
-		Description: paramDesc,
-		Type:        yoke.PropertyType{paramType},
+		Name: paramName,
+		Type: yoke.PropertyType{paramType},
 	}
 	// eg: [string] [optional]
 	bkidx := strings.Index(rem, "[")
@@ -171,6 +170,7 @@ func addParam(filename string, after string, requiredArgs *[]string) (OrchParam,
 		paramDesc += rem
 		mllm.Slog().Warn("TOOLBOX: assuming param is [string] -- add [string] to end of param description to hide this log message", "param", paramName, "remainder", rem, "full_description", paramDesc, "file", filepath.Base(filename))
 	}
+	param.Description = paramDesc
 	return param, true
 }
 
