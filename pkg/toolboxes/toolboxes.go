@@ -156,12 +156,20 @@ func (o OrchParamsWrapper) ToList() []OrchParam {
 
 func (t *Toolbox) ToolSpecs() Tools {
 	var a Tools
-	for _, v := range t.Tools {
+	// iterate in a deterministic order (t.Ordered) so the tool list sent
+	// to the API is stable across restarts, keeping the prompt cache warm.
+	names := t.Ordered
+	if len(names) == 0 {
+		names = slices.Collect(maps.Keys(t.Tools))
+		slices.Sort(names)
+	}
+	for _, name := range names {
+		v := t.Tools[name]
 		if orchtool, ok := v.(Tool); ok {
 			a = append(a, orchtool)
 			continue
 		} else {
-			slog.Warn("invalid tool", "typ", fmt.Sprintf("%T", v))
+			slog.Warn("invalid tool", "name", name, "typ", fmt.Sprintf("%T", v))
 		}
 	}
 	return a
@@ -479,7 +487,11 @@ func newToolboxEntry(entry fs.DirEntry, subEntries []fs.DirEntry, tmm toolmaker)
 
 	subDirPath := filepath.Join(tmm.basepath, subDirName)
 	toolsMap := make(map[string]AnyTool)
-	var alphabeticalToolnames []string
+	// orderedToolnames preserves the natural order tools were registered
+	// (subEntries come from ReadDir, which sorts by name). ToolSpecs uses
+	// this so the tool list is deterministic across restarts, keeping the
+	// API prompt cache warm.
+	var orderedToolnames []string
 
 	for _, subEntry := range subEntries {
 		if strings.HasSuffix(subEntry.Name(), ".spec.json") {
@@ -498,6 +510,7 @@ func newToolboxEntry(entry fs.DirEntry, subEntries []fs.DirEntry, tmm toolmaker)
 			continue
 		}
 		toolsMap[tool.GetName()] = tool
+		orderedToolnames = append(orderedToolnames, tool.GetName())
 	}
 	if len(toolsMap) == 0 {
 		if !slices.Contains([]string{
@@ -508,11 +521,10 @@ func newToolboxEntry(entry fs.DirEntry, subEntries []fs.DirEntry, tmm toolmaker)
 		}
 		return Toolbox{}, nil
 	}
-	mllm.Slog().Debug("adding toolbox", "box", subDirName, "tools", len(toolsMap), "available", alphabeticalToolnames)
-	slices.Sort(alphabeticalToolnames)
+	mllm.Slog().Debug("adding toolbox", "box", subDirName, "tools", len(toolsMap), "available", orderedToolnames)
 	return Toolbox{
 		Name:    subDirName,
-		Ordered: alphabeticalToolnames,
+		Ordered: orderedToolnames,
 		Tools:   toolsMap,
 	}, nil
 }
